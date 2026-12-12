@@ -12,9 +12,9 @@
 
 > 这套包解决的是“固定翼双相机 + QGC 实时视频 + ROS 2 图像桥”。它不把图片送回 MATLAB；目标坐标/弹道/航线仍由本项目地面端求解，后续可通过 ROS 2 或 UDP 再接。
 
-![QGC 实时视频](docs/qgc_stream_screenshot.jpg)
+![QGC 实时视频](docs/qgc_video_pip.png)
 
-*QGC 5.1.5 在地面站中实时显示合成视频；画面中检测到 ArUco ID 0，并画出绿色目标框。*
+*QGroundControl 5.1.5 的视频小窗实时显示合成画面；画面中检测到 ArUco ID 0，并画出绿色目标框。*
 
 本机实际部署与验证记录见 [VALIDATION.md](VALIDATION.md)。
 
@@ -136,6 +136,10 @@ Windows 下可直接运行：
 ```
 
 QGC 的 MAVLink 会自动连接 `udp:14550`；若 PX4 重启后显示 `Comms Lost`，点一下 Disconnect/Connect 或重启 QGC 即可。
+
+![QGC 实时画面](docs/qgc_stream_screenshot.jpg)
+
+*Fly 视图：地图 + 左下角实时视频小窗；截图时 PX4 刚重启，故显示 `Comms Lost`，视频链路仍正常。*
 
 Windows 防火墙需放行 UDP **5600-5602/14550**；脚本已包含，详见 [QGC_VIDEO.md](QGC_VIDEO.md)。
 
