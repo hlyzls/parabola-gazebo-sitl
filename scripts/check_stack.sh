@@ -21,7 +21,11 @@ echo "DISPLAY=${DISPLAY:-<empty>}"
 if [[ -z "${DISPLAY:-}" ]]; then
   echo "  WARN: Gazebo GUI needs WSLg (Windows 11). Run wsl --update."
 fi
-command -v gz >/dev/null && echo "gz: $(command -v gz)" || echo "gz: MISSING"
+if [[ -x /usr/bin/gz ]]; then
+  echo "gz(system): $(env -u GZ_CONFIG_PATH /usr/bin/gz sim --versions 2>/dev/null | head -1)"
+else
+  echo "gz(system): MISSING /usr/bin/gz (PX4 needs the OSRF Gazebo package)"
+fi
 command -v ros2 >/dev/null && echo "ros2: $(ros2 --version 2>/dev/null || echo installed)" || echo "ros2: MISSING"
 command -v glxinfo >/dev/null && (glxinfo -B 2>/dev/null | head -n 8 || true) || echo "glxinfo: install mesa-utils"
 command -v gst-inspect-1.0 >/dev/null && echo "gstreamer: $(gst-inspect-1.0 --version | head -n 1)" || echo "gstreamer: MISSING"

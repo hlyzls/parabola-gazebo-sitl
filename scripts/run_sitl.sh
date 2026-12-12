@@ -49,7 +49,7 @@ set -u
 
 echo "Waiting for Gazebo camera topics..."
 for i in $(seq 1 60); do
-  if command -v gz >/dev/null 2>&1 && gz topic -l 2>/dev/null | grep -q "down_camera"; then
+  if [[ -x /usr/bin/gz ]] && env -u GZ_CONFIG_PATH /usr/bin/gz topic -l 2>/dev/null | grep -q "down_camera"; then
     echo "Camera topics found."
     break
   fi
