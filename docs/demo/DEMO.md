@@ -53,6 +53,12 @@
 
 > QGC 视频源：`UDP h.264 Video Stream`，`0.0.0.0:5602`。截图时使用“纯视频”模式，所以顶部显示 `Disconnected`；把 QGC 的 MAVLink 连到 `udp:14550` 即可同时显示飞行遥测。
 
+QGC 与 PX4 的 MAVLink 连接另有一张截图（`Ready / Hold`）：
+
+![QGC 连接](02_qgc_connected.png)
+
+> 这张图里的参数提示框是因为 PX4 源码浅克隆没有 tag，`AUTOPILOT_VERSION` 报告为 `0.0.0`，QGC 因此提示缺少 `FW_ARP_MODE`、`CBRK_AIRSPD_CHK`；不是链路断开。链路状态本身是 `Ready / Hold`。
+
 ### 下视相机 + ArUco 识别
 
 ![下视相机](docs/demo/03_camera_annotated.jpg)
