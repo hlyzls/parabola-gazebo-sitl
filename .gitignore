@@ -12,3 +12,7 @@ logs/
 *.log
 .DS_Store
 Thumbs.db
+ground/telemetry.json
+ground/telemetry.json.tmp
+ground/frames/
+ground/*.log
