@@ -75,6 +75,9 @@ class VisionVideoNode(Node):
         self.declare_parameter("aruco_dictionary", "DICT_4X4_50")
         self.declare_parameter("target_id", -1)
         self.declare_parameter("enable_qgc_stream", True)
+        self.declare_parameter(
+            "telemetry_json", "/mnt/d/parabola/gazebo_sitl_ros2/ground/telemetry.json"
+        )
 
         self.fpv_topic = str(self.get_parameter("fpv_topic").value)
         self.down_topic = str(self.get_parameter("down_topic").value)
@@ -86,6 +89,7 @@ class VisionVideoNode(Node):
         self.bitrate_kbps = int(self.get_parameter("bitrate_kbps").value)
         self.target_id = int(self.get_parameter("target_id").value)
         self.enable_qgc_stream = bool(self.get_parameter("enable_qgc_stream").value)
+        self.telemetry_json = str(self.get_parameter("telemetry_json").value)
 
         self.bridge = CvBridge()
         self.latest_fpv: np.ndarray | None = None
@@ -228,6 +232,15 @@ class VisionVideoNode(Node):
         return annotated, status
 
     # ------------------------------------------------------------------ compose
+    def _telemetry_text(self) -> tuple[str, str]:
+        try:
+            with open(self.telemetry_json, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            ac = data.get("aircraft", {})
+            return f"{float(ac.get('alt_m', 0.0)):.1f} m", f"{float(ac.get('speed_mps', 0.0)):.1f} m/s"
+        except Exception:
+            return "--", "--"
+
     def _render(self) -> None:
         if self.latest_down is None and self.latest_fpv is None:
             return
@@ -257,6 +270,8 @@ class VisionVideoNode(Node):
             _put(canvas, "FPV WAITING", (30, self.height - 30), 0.6, (0, 190, 255), 2)
 
         _put(canvas, "PARABOLA SITL  /  DOWN + TARGET", (18, 30), 0.68, (240, 245, 250), 2)
+        alt_txt, spd_txt = self._telemetry_text()
+        _put(canvas, f"ALT {alt_txt}   GS {spd_txt}", (18, self.height - 48), 0.62, (120, 230, 255), 2)
         if detection.get("detected"):
             text = (
                 f"TARGET id={detection.get('marker_id')}  "

@@ -26,7 +26,7 @@ fi
 echo "Gazebo GUI DISPLAY=${DISPLAY:-<empty>}"
 cd "$PX4_DIR"
 export PX4_SYS_AUTOSTART="${PX4_SYS_AUTOSTART:-22000}"
-export PX4_GZ_WORLD="${PX4_GZ_WORLD:-parabola_aruco}"
+export PX4_GZ_WORLD="${PX4_GZ_WORLD:-parabola_baylands}"
 echo "PX4_SYS_AUTOSTART=$PX4_SYS_AUTOSTART PX4_GZ_WORLD=$PX4_GZ_WORLD"
 echo "Starting PX4 + Gazebo (GUI). QGC should auto-connect to UDP 14550."
 exec make px4_sitl

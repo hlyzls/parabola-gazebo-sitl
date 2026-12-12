@@ -18,6 +18,10 @@
 
 本机实际部署与验证记录见 [VALIDATION.md](VALIDATION.md)。
 
+本轮统一数据的截图包（Gazebo、QGC、下视相机、MATLAB、五边航线图）见 **[docs/demo/DEMO.md](docs/demo/DEMO.md)**：
+
+![任务总览](docs/demo/05_mission_board.jpg)
+
 ## 端口与画面
 
 | 端口 | 内容 | 说明 |
@@ -48,7 +52,7 @@ gazebo_sitl_ros2/
 ├─ px4_assets/
 │  ├─ models/rc_cessna_dual_cam/  固定翼 + FPV + 下视相机 SDF
 │  ├─ models/parabola_arucotag/   2m ArUco ID 0 目标
-│  ├─ worlds/parabola_aruco.sdf   地面 + 目标世界
+│  ├─ worlds/parabola_baylands.sdf 官方 Baylands + 五边靶标
 │  └─ airframes/22000_gz_rc_cessna_dual_cam
 ├─ ros2_ws/src/parabola_gz_bridge/
 │  ├─ launch/sitl_cameras.launch.py
@@ -156,15 +160,27 @@ QGC 只有一路视频接收，所以采用“下视主画面 + FPV 画中画”
 
 *10 m 高度、零重力悬停验证：DICT_4X4_50 ID 0，绿框与中心十字由 `vision_video_node` 绘制。*
 
-### 默认世界与目标
+### 默认世界、五边航线与目标
 
-- 世界：`parabola_aruco`（复制 PX4 `aruco` 世界并换成已知目标）；
+- 世界：`parabola_baylands`，官方 **Baylands** 模型（跑道、草地、树木、水面和园区建筑），首次运行会从 Gazebo Fuel 下载约 150 MB；
 - 目标模型：`parabola_arucotag`，`DICT_4X4_50` ID 0，2m × 2m；
-- 目标在起飞方向前方 80m（世界 `<include><pose>80 0 0.002 ...`），固定翼起飞爬升后会从目标上方通过；
-- 目标只有 visual、没有 collision，不会影响滑跑；
-- 如果想让目标出现在其他位置，编辑 `px4_assets/worlds/parabola_aruco.sdf` 中 `parabola_arucotag` 的 `<pose>`，并保持 z≈0.002。
+- 目标放在下风边航线正下方，局部坐标 `(60, 120)`，高度 `z=0.02`；
+- 经典五边航线（局部坐标，单位 m）：
 
-## 手动起飞
+  | 航段 | 坐标 (N,E) | 高度 |
+  |---|---|---|
+  | HOME/起飞 | (0,0) | 0→30 |
+  | 1 UPWIND | (150,0) | 30 |
+  | 2 CROSSWIND | (150,120) | 30 |
+  | 3 DOWNWIND/靶标 | (60,120) | 30 |
+  | 4 BASE | (0,300) | 30 |
+  | 5 FINAL/LAND | (0,0) | 30→0 |
+
+- 航线图见 [docs/demo/06_five_leg_route.png](docs/demo/06_five_leg_route.png)；
+- 目标只有 visual、没有 collision，不会影响滑跑；
+- 修改目标位置时编辑 `px4_assets/worlds/parabola_baylands.sdf` 中 `parabola_arucotag` 的 `<pose>`，保持 z≈0.02。
+
+## 手动起飞 / 五边飞行
 
 固定翼 SITL 不会自动起飞。启动后在 QGC 的 Actions 里执行 Takeoff，或在 PX4 控制台：
 
@@ -172,7 +188,15 @@ QGC 只有一路视频接收，所以采用“下视主画面 + FPV 画中画”
 commander takeoff
 ```
 
-然后保持起飞方向直线飞行，约 80m 处会从目标上方通过；也可以在 QGC 计划一条经过 `(80, 0, 30m)` 的航线。观察 Gazebo GUI 和 QGC 视频。固定翼需要滑跑/空速，按 PX4 固定翼 SITL 流程操作。
+也可以上传本包的五边任务：
+
+```bash
+python3 ground/fly_mission.py --target-n 60 --target-e 120 --base-north 300 --upload-only
+```
+
+然后在 QGC 的 Mission 页面检查 7 个航点并执行。任务顺序为：起飞→上风边→侧风边→下风边（靶标正上方）→下风边终点→基线边→着陆。
+
+> 当前 PX4 固定翼自动起飞仍在调参；首次试飞建议先在 QGC 中手动 Takeoff，稳定后再执行五边任务。
 
 ## 重要限制
 

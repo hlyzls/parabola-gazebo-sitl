@@ -170,12 +170,32 @@ gz service -s /gui/screenshot --reqtype gz.msgs.StringMsg \
 
 *`rc_cessna_dual_cam` 在 Gazebo 场景中；本机 WSLg 为软件渲染（copy mode）。*
 
+### 9. Baylands + 五边演示截图包
+
+已把默认世界切换为官方 **Baylands** 模型，并把 2 m ArUco ID 0 放在五边航线**下风边正下方** `(60, 120)`。五边航线为：
+
+```text
+HOME(0,0) -> UPWIND(150,0) -> CROSSWIND(150,120)
+-> DOWNWIND/TARGET(60,120) -> DOWNWIND_END(0,120)
+-> BASE(0,300) -> FINAL/LAND(0,0)
+```
+
+在“下风边、靶标正上方”锁定统一状态后保存的截图与数据：
+
+- 高度 **30.0 m**、地速 **20.0 m/s**、航向 **270°**；
+- 靶标 `DICT_4X4_50` ID 0，像素中心 `(640, 52)`，边长 `90 px`；
+- `T_FALL = 2.47 s`、水平射程 `49.5 m`、当前投放误差 `49.5 m`；
+- 截图包：[docs/demo/DEMO.md](docs/demo/DEMO.md)。
+
+![任务总览](docs/demo/05_mission_board.jpg)
+
 ## 已知限制 / 说明
 
 - PX4 SITL 自带的 `GstCameraSystem` 会自动把 FPV/下视推到 **5600/5601**；在 GUI 启动时本机遇到 `GstNvAutoGpuH264Enc ... rc-mode` 属性错误并 “Failed to link GStreamer elements”。这只影响 5600/5601 原始流；本包 5602 合成流不受影响。
 - QGC 截图时 `Comms Lost` 是因为 PX4 重启；QGC 重启/Connect 后恢复。
 - Gazebo GUI 窗口在 WSLg + 远程桌面环境下可能被其他窗口遮挡或最小化；任务栏/Alt+Tab 切回即可。即使窗口不可见，`/gui/screenshot` 仍能证明渲染正常。
-- 自动起飞未验证；固定翼 SITL 需要 QGC Takeoff 或 `commander takeoff`，然后飞到 80m 目标上空。
+- 演示截图包使用**脚本化 SITL 姿态**锁定在下风边，以保证四路画面数据完全一致；PX4 固定翼自动起飞/五边自动飞行仍在调参，不能把截图当作已经完成真实自动起降的证据。
+- QGC 画面为“纯视频”模式截图，顶部 `Disconnected` 表示未接 MAVLink；连接 `udp:14550` 后才会同时显示飞行遥测。
 
 ## 常用命令
 

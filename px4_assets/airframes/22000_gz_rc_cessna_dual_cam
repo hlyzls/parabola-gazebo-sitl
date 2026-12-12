@@ -5,6 +5,6 @@
 #
 
 PX4_SIM_MODEL=${PX4_SIM_MODEL:=rc_cessna_dual_cam}
-PX4_GZ_WORLD=${PX4_GZ_WORLD:=parabola_aruco}
+PX4_GZ_WORLD=${PX4_GZ_WORLD:=parabola_baylands}
 
 . ${R}etc/init.d-posix/airframes/4003_gz_rc_cessna
