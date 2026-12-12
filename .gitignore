@@ -1,0 +1,14 @@
+build/
+install/
+log/
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+*.bag
+*.db3
+*.mcap
+logs/
+*.log
+.DS_Store
+Thumbs.db

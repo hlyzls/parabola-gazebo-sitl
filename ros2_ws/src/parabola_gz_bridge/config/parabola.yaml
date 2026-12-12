@@ -1,0 +1,13 @@
+# Launch defaults are passed explicitly by scripts/run_sitl.sh.
+# This file is kept for reference / future parameter overrides.
+vision_video_node:
+  ros__parameters:
+    qgc_host: "127.0.0.1"
+    qgc_port: 5602
+    width: 1280
+    height: 720
+    fps: 30
+    bitrate_kbps: 4000
+    aruco_dictionary: "DICT_4X4_50"
+    target_id: 0
+    enable_qgc_stream: true

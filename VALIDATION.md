@@ -1,0 +1,195 @@
+# 本机部署与验证记录
+
+## 环境
+
+- Windows 11（Build 26300），WSL2，WSLg，16 vCPU / 16 GB
+- Ubuntu 24.04.5 LTS
+- 项目路径：`D:\parabola\gazebo_sitl_ros2`（WSL 内 `/mnt/d/parabola/gazebo_sitl_ros2`）
+- PX4：`main`（提交 `1b9faa6b`），`~/PX4-Autopilot`
+- Gazebo：Harmonic 8.16.0（系统 `/usr/bin/gz`）
+- ROS 2：Jazzy，`ros_gz_bridge` / `ros_gz_image` / `cv_bridge`
+- QGC：5.1.5（Windows，`C:\Users\lee\QGroundControl`）
+
+## 已验证
+
+### 1. PX4 SITL 构建
+
+```text
+[1892/1892] Linking CXX shared library src/examples/dyn_hello/examples__dyn_hello.px4mod
+```
+
+`make px4_sitl` 完成，生成 `build/px4_sitl_default/bin/px4`。
+
+### 2. 自定义模型 / 世界 / airframe
+
+`scripts/install_px4_assets.sh` 已安装：
+
+- `Tools/simulation/gz/models/rc_cessna_dual_cam`
+- `Tools/simulation/gz/models/parabola_arucotag`
+- `Tools/simulation/gz/worlds/parabola_aruco.sdf`
+- `ROMFS/px4fmu_common/init.d-posix/airframes/22000_gz_rc_cessna_dual_cam`
+- `CMakeLists.txt` 已加入 22000
+
+`gz sdf -k` 对模型和世界均返回 **Valid**。
+
+### 3. SITL 启动与相机话题
+
+启动：
+
+```bash
+cd ~/PX4-Autopilot/build/px4_sitl_default
+source ./gz_env.sh
+HEADLESS=1 PX4_SYS_AUTOSTART=22000 PX4_GZ_WORLD=parabola_aruco ./bin/px4 -d
+```
+
+日志确认：
+
+```text
+INFO [init] Gazebo simulator 8.16.0
+INFO [init] Starting gazebo with world: .../parabola_aruco.sdf
+INFO [gz_bridge] world: parabola_aruco, model: rc_cessna_dual_cam_0
+INFO [init] Setting camera to follow rc_cessna_dual_cam_0
+```
+
+`gz topic -l` 包含：
+
+```text
+/world/parabola_aruco/model/rc_cessna_dual_cam_0/link/fpv_camera_link/sensor/fpv_camera/image
+/world/parabola_aruco/model/rc_cessna_dual_cam_0/link/down_camera_link/sensor/down_camera/image
+```
+
+两路相机均实际出图（5 秒内 `gz topic -e` 收到 GB 级图像数据），说明 headless 渲染也正常。
+
+### 4. ROS 2 桥 + 视觉节点
+
+```bash
+cd /mnt/d/parabola/gazebo_sitl_ros2
+QGC_PORT=5602 bash scripts/run_ros2.sh
+```
+
+实测：
+
+- 下视 ROS 话题约 8–18 Hz（受 Gazebo 实时因子影响），节点内部合成 30 fps；
+- `/parabola/target/annotated` 正常发布；
+- `/parabola/target/status` JSON 示例：
+
+```json
+{"detected": true, "stamp": 1797089406.52, "marker_id": 0,
+ "pixel_u": 639.5, "pixel_v": 365.0,
+ "pixel_size_px": 263.5, "area_px": 69432.0,
+ "fps": 30.3, "qgc_host": "127.0.0.1", "qgc_port": 5602}
+```
+
+### 5. ArUco 识别（10 m 高度）
+
+为了在静止状态下验证识别，临时将世界重力设为 0，并把飞机 `set_pose` 到目标上方 `(80, 0, 10)`：
+
+```bash
+gz service -s /world/parabola_aruco/set_physics --reqtype gz.msgs.Physics \
+  --reptype gz.msgs.Boolean --timeout 2000 --req 'gravity: {x: 0, y: 0, z: 0}'
+gz service -s /world/parabola_aruco/set_pose --reqtype gz.msgs.Pose \
+  --reptype gz.msgs.Boolean --timeout 2000 \
+  --req 'name: "rc_cessna_dual_cam_0", position: {x: 80, y: 0, z: 10}, orientation: {x: 0, y: 0, z: 0, w: 1}'
+```
+
+结果：稳定检测到 `DICT_4X4_50` **ID 0**，中心 `(639.5, 365.0)`，边长约 **264 px**，并输出绿色框/中心十字/ID 标签。
+
+![识别画面](docs/tag_detected_annotated.jpg)
+
+> 目标材质最初是纯 PBR `<metal>`，在 Gazebo 里渲染成纯黑；已增加 `<diffuse>1 1 1 1</diffuse>` / `<specular>`，白底和黑格正常显示后识别成功。
+
+### 6. 合成 H.264/RTP（5602）
+
+`vision_video_node` 的流水线：
+
+```text
+appsrc(BGR 1280x720@30) → videoconvert(I420) → x264enc(zerolatency, 4000 kbps)
+→ rtph264pay(pt=96, config-interval=1) → udpsink(127.0.0.1:5602)
+```
+
+WSL 内用 GStreamer 接收：
+
+```bash
+gst-launch-1.0 udpsrc port=5602 \
+  caps="application/x-rtp,media=video,encoding-name=H264,payload=96" \
+  ! rtph264depay ! h264parse ! avdec_h264 ! videoconvert \
+  ! jpegenc ! multifilesink location=/tmp/qgc_frames/frame_%03d.jpg max-files=20
+```
+
+12 秒收到 **349 帧**（约 29 fps），画面包含标题、识别框、FPV 画中画和 FPS：
+
+![合成流截图](docs/sitl_composite_5602.jpg)
+
+> 关键修复：`Gst.Buffer.new_wrapped()` 会让 Python bytes 生命周期与 GStreamer buffer 脱钩，导致花屏/串帧；已改为 `Gst.Buffer.new_allocate()` + `fill()` 拷贝，并显式设置 PTS/Duration。
+
+### 7. QGC 5.1.5 实时视频
+
+QGC 绑定确认：
+
+```text
+Get-NetUDPEndpoint → 0.0.0.0:5602  OwningProcess = QGroundControl
+```
+
+`QGroundControl.ini`：
+
+```ini
+[Video]
+videoSource=UDP h.264 Video Stream
+udpUrl=0.0.0.0:5602
+```
+
+实测 QGC 正常启动、无 `unhandled SEH`，Fly 视图左下视频小窗实时显示合成画面，检测到目标时可见绿色框：
+
+![QGC 视频小窗](docs/qgc_video_pip.png)
+
+完整桌面截图（QGC 地图 + 视频小窗）：
+
+![QGC 截图](docs/qgc_stream_screenshot.jpg)
+
+> 截图时 PX4 刚重启，QGC 显示 `Comms Lost`；视频链路正常。重启 QGC 或点 Connect 即可恢复 MAVLink。此前 QGC 已成功连接 PX4 并下载参数。
+
+### 8. Gazebo 图形界面
+
+GUI 启动（不带 `HEADLESS=1`）后进程：
+
+```text
+gz sim --verbose=1 -r -s .../parabola_aruco.sdf   # server
+gz sim -g                                          # GUI
+```
+
+WSLg 窗口标题为 `Gazebo Sim (Ubuntu-24.04)`。通过 GUI 的 `/gui/screenshot` 服务保存当前 3D 场景：
+
+```bash
+gz service -s /gui/screenshot --reqtype gz.msgs.StringMsg \
+  --reptype gz.msgs.Boolean --timeout 5000 --req ''
+```
+
+截图：
+
+![Gazebo 场景](docs/gazebo_scene.png)
+
+*`rc_cessna_dual_cam` 在 Gazebo 场景中；本机 WSLg 为软件渲染（copy mode）。*
+
+## 已知限制 / 说明
+
+- PX4 SITL 自带的 `GstCameraSystem` 会自动把 FPV/下视推到 **5600/5601**；在 GUI 启动时本机遇到 `GstNvAutoGpuH264Enc ... rc-mode` 属性错误并 “Failed to link GStreamer elements”。这只影响 5600/5601 原始流；本包 5602 合成流不受影响。
+- QGC 截图时 `Comms Lost` 是因为 PX4 重启；QGC 重启/Connect 后恢复。
+- Gazebo GUI 窗口在 WSLg + 远程桌面环境下可能被其他窗口遮挡或最小化；任务栏/Alt+Tab 切回即可。即使窗口不可见，`/gui/screenshot` 仍能证明渲染正常。
+- 自动起飞未验证；固定翼 SITL 需要 QGC Takeoff 或 `commander takeoff`，然后飞到 80m 目标上空。
+
+## 常用命令
+
+```bash
+# WSL
+cd /mnt/d/parabola/gazebo_sitl_ros2
+bash scripts/check_stack.sh
+bash scripts/install_px4_assets.sh
+bash scripts/build_ros2.sh
+bash scripts/run_sitl.sh
+```
+
+```powershell
+# Windows
+cd D:\parabola\gazebo_sitl_ros2
+.\scripts\run_qgc_windows.ps1
+```

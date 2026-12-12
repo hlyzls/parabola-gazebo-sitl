@@ -1,0 +1,193 @@
+# PARABOLA Gazebo SITL + ROS 2 + QGC 实时视频
+
+这是一套**固定翼** PX4 Gazebo SITL 部署包，目标是把本项目从“纯 Python 仿真”推进到：
+
+- Gazebo 图形化显示固定翼（`rc_cessna_dual_cam`）；
+- 机头 **FPV 前视相机** + 机腹 **下视相机**；
+- ROS 2 桥接两个 Gazebo 相机话题；
+- 下视画面做 ArUco 目标识别并标注；
+- 合成画面通过 **UDP H.264 / RTP** 实时送到 QGroundControl（默认 **5602**）；
+- FPV 作为画中画，下视/识别画面为主画面；
+- 仍由 PX4 提供飞控动力学、GPS/IMU、MAVLink、任务和投放命令。
+
+> 这套包解决的是“固定翼双相机 + QGC 实时视频 + ROS 2 图像桥”。它不把图片送回 MATLAB；目标坐标/弹道/航线仍由本项目地面端求解，后续可通过 ROS 2 或 UDP 再接。
+
+![QGC 实时视频](docs/qgc_stream_screenshot.jpg)
+
+*QGC 5.1.5 在地面站中实时显示合成视频；画面中检测到 ArUco ID 0，并画出绿色目标框。*
+
+本机实际部署与验证记录见 [VALIDATION.md](VALIDATION.md)。
+
+## 端口与画面
+
+| 端口 | 内容 | 说明 |
+|---|---|---|
+| **5602** | **本包的合成视频** | 下视识别主画面 + FPV 画中画，**QGC 应使用这个端口** |
+| 5600 | PX4/Gazebo 自带原始 FPV | 可选；取决于 PX4 的 GStreamer 编码器是否可用 |
+| 5601 | PX4/Gazebo 自带原始下视 | 可选；没有识别框 |
+| 14550 | PX4 MAVLink | QGC 自动连接 |
+
+5600/5601 是 PX4 SITL 的 `GstCameraSystem` 自动推流，不是本包生成的；部分机器上它会因为 NVIDIA 编码器回退失败而不工作。**本包的视频链路不依赖它**，QGC 固定看 5602 即可。
+
+## 目录
+
+```text
+gazebo_sitl_ros2/
+├─ README.md / INSTALL_WINDOWS.md / INSTALL_UBUNTU.md / QGC_VIDEO.md / VALIDATION.md
+├─ docs/                          验证截图
+├─ scripts/
+│  ├─ setup_wsl.ps1              Windows 管理员：WSL2/Ubuntu + 防火墙
+│  ├─ setup_ubuntu.sh            WSL Ubuntu：ROS2 Jazzy + Gazebo + PX4 + 依赖
+│  ├─ install_px4_assets.sh      安装双相机固定翼模型/airframe/世界
+│  ├─ build_ros2.sh              colcon build
+│  ├─ run_sitl.sh                PX4 + Gazebo + ROS2 + 视频一条龙
+│  ├─ run_ros2.sh                已有 PX4/Gazebo 时只启动 ROS2 桥
+│  ├─ check_stack.sh             检查 Gazebo/ROS2/QGC/GStreamer/ArUco
+│  ├─ run_qgc_windows.ps1        启动 Windows QGC（自动找路径）
+│  └─ allow_qgc_firewall.ps1     Windows 防火墙放行 UDP 5600-5602/14550
+├─ px4_assets/
+│  ├─ models/rc_cessna_dual_cam/  固定翼 + FPV + 下视相机 SDF
+│  ├─ models/parabola_arucotag/   2m ArUco ID 0 目标
+│  ├─ worlds/parabola_aruco.sdf   地面 + 目标世界
+│  └─ airframes/22000_gz_rc_cessna_dual_cam
+├─ ros2_ws/src/parabola_gz_bridge/
+│  ├─ launch/sitl_cameras.launch.py
+│  └─ parabola_gz_bridge/vision_video_node.py
+└─ QGC_VIDEO.md                    QGC 视频设置与排查
+```
+
+## 先决条件
+
+- Windows 11 + WSL2 + WSLg（图形界面）；
+- Ubuntu 24.04（匹配 ROS 2 Jazzy + Gazebo Harmonic）；
+- PX4-Autopilot（`main` 或与 Gazebo 匹配的稳定版）；
+- QGroundControl Windows（已验证 5.1.5）；
+- 本机硬件：Ultra 7 255HX / 32GB / RTX 5060 完全够用。
+
+## 快速开始
+
+### 1. Windows：安装 WSL2 + 防火墙
+
+**管理员 PowerShell**：
+
+```powershell
+cd D:\parabola\gazebo_sitl_ros2
+Set-ExecutionPolicy -Scope Process Bypass
+.\scripts\setup_wsl.ps1
+```
+
+按提示重启。然后打开 “Ubuntu 24.04” 终端。
+
+### 2. WSL Ubuntu：安装 ROS 2 / Gazebo / PX4
+
+```bash
+cd /mnt/d/parabola/gazebo_sitl_ros2
+bash scripts/setup_ubuntu.sh
+```
+
+这一步会下载较多内容（ROS 2、Gazebo、PX4、GStreamer），第一次通常需要 30–90 分钟，取决于网络；GitHub 较慢时脚本会使用 PX4 源码目录的已有克隆。
+
+### 3. 检查/重装 PX4 资产（可选）
+
+`setup_ubuntu.sh` 已自动安装双相机模型、ArUco 世界和 airframe，并构建 ROS 2 工作空间。只有在你改了 PX4 路径或资产后才需要重跑：
+
+```bash
+bash scripts/install_px4_assets.sh
+bash scripts/build_ros2.sh
+```
+
+默认 PX4 路径 `~/PX4-Autopilot`，可通过 `PX4_DIR=/path/to/PX4-Autopilot` 覆盖。
+
+### 4. 启动
+
+```bash
+bash scripts/run_sitl.sh
+```
+
+它会：
+
+- 启动 PX4 + Gazebo（WSLg 图形界面）；
+- 等待相机话题；
+- 启动 ROS 2 桥和视频节点；
+- 向 QGC 发送 UDP H.264（默认 `127.0.0.1:5602`）。
+
+Gazebo 图形窗口由 WSLg 显示。若窗口暂时被其他窗口挡住，用 Windows 任务栏/Alt+Tab 切回即可；本包也提供了 `/gui/screenshot` 验证方式（见 [VALIDATION.md](VALIDATION.md)）。
+
+### 5. QGC 设置
+
+先启动 QGC，再在 **Application Settings → Video** 设置：
+
+- Source: **UDP h.264 Video Stream**
+- UDP URL/Port: **`0.0.0.0:5602`**
+- Aspect Ratio: Auto
+
+也可以直接写入（本机 QGC 5.1.5 已验证不会崩溃）：
+
+```ini
+[Video]
+videoSource=UDP h.264 Video Stream
+udpUrl=0.0.0.0:5602
+```
+
+Windows 下可直接运行：
+
+```powershell
+.\scripts\run_qgc_windows.ps1
+```
+
+QGC 的 MAVLink 会自动连接 `udp:14550`；若 PX4 重启后显示 `Comms Lost`，点一下 Disconnect/Connect 或重启 QGC 即可。
+
+Windows 防火墙需放行 UDP **5600-5602/14550**；脚本已包含，详见 [QGC_VIDEO.md](QGC_VIDEO.md)。
+
+## 画面布局
+
+- **主画面**：下视相机，ArUco 目标识别框/ID/中心点；
+- **左下角画中画**：FPV 前视；
+- 顶部：`PARABOLA SITL / DOWN + TARGET`；
+- 底部：目标状态、QGC 端口、FPS。
+
+QGC 只有一路视频接收，所以采用“下视主画面 + FPV 画中画”的合成流；这同时满足“看到摄像头画面”和“看到识别目标画面”。
+
+![识别画面](docs/tag_detected_annotated.jpg)
+
+*10 m 高度、零重力悬停验证：DICT_4X4_50 ID 0，绿框与中心十字由 `vision_video_node` 绘制。*
+
+### 默认世界与目标
+
+- 世界：`parabola_aruco`（复制 PX4 `aruco` 世界并换成已知目标）；
+- 目标模型：`parabola_arucotag`，`DICT_4X4_50` ID 0，2m × 2m；
+- 目标在起飞方向前方 80m（世界 `<include><pose>80 0 0.002 ...`），固定翼起飞爬升后会从目标上方通过；
+- 目标只有 visual、没有 collision，不会影响滑跑；
+- 如果想让目标出现在其他位置，编辑 `px4_assets/worlds/parabola_aruco.sdf` 中 `parabola_arucotag` 的 `<pose>`，并保持 z≈0.002。
+
+## 手动起飞
+
+固定翼 SITL 不会自动起飞。启动后在 QGC 的 Actions 里执行 Takeoff，或在 PX4 控制台：
+
+```bash
+commander takeoff
+```
+
+然后保持起飞方向直线飞行，约 80m 处会从目标上方通过；也可以在 QGC 计划一条经过 `(80, 0, 30m)` 的航线。观察 Gazebo GUI 和 QGC 视频。固定翼需要滑跑/空速，按 PX4 固定翼 SITL 流程操作。
+
+## 重要限制
+
+- 这套包没有把 Gazebo 图像送回 MATLAB；目标坐标/弹道/航线下达仍由地面端项目处理。
+- PX4 固定翼 SITL 需要手动起飞（或使用 PX4 的 takeoff 命令）；本项目 `MissionRunner` 不支持自动起飞。
+- `rc_cessna_dual_cam` 以 PX4 `rc_cessna` 为基准；PX4/Gazebo 版本升级后，SDF/airframe 可能需要同步。
+- WSLg 的 Gazebo GUI 实测为软件渲染（llvmpipe / copy mode）。如果 OpenGL 黑屏，使用 `LIBGL_ALWAYS_SOFTWARE=1`（仍是图形界面，只是软件渲染）。
+- QGC 的 UDP H.264 需要 Windows 防火墙/正确的 WSL 网络模式；推荐 `.wslconfig` 的 `networkingMode=mirrored`。
+- 本机 QGC 5.1.5 已验证：**5602** 合成流可正常播放并显示识别框；5600 是 PX4 自带原始 FPV，**不要**把 QGC 指到 5600 期待识别画面。
+- 若 QGC 在某些 Windows/远程桌面环境启用视频时崩溃，优先更新显卡驱动，或使用安装程序的 GPU Compatibility/Safe Mode；也可以先在界面里保持 Video=Disabled 启动，再设置 5602。
+- PX4 自带的 `GstCameraSystem` 在部分机器上会尝试 `GstNvAutoGpuH264Enc` 并失败（`rc-mode` 属性不存在），只影响 5600/5601 原始流，不影响本包 5602 合成流。
+
+## 后续接入
+
+- 把 ROS 2 的 `/parabola/target/status` JSON 接到地面 MATLAB/规划器；
+- 增加相机 `camera_info` 桥，做目标像素→地面的投影；
+- 增加 PX4 uXRCE-DDS 或 MAVLink 桥，把飞行状态/任务与视觉统一；
+- 增加自动起飞/投放机构仿真。
+
+## GitHub
+
+这个目录是自包含的，可直接 `git init`/上传。`build/`、`install/`、`log/`、`.venv/`、`__pycache__/` 已在 `.gitignore` 中排除。验证截图在 `docs/`。
