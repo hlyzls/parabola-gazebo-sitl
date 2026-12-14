@@ -242,6 +242,26 @@ python3 ground/parabola_mode.py --method switch
 
 > 当前 PX4 固定翼自动起飞/着陆仍在调参；本轮验证的是“开关 → Mission 模式 → 已上传任务”这一段，不代表自动起飞已经稳定。
 
+### 11. 实机硬件（设计/采购阶段）
+
+已确定实机核心硬件：
+
+```text
+飞控：CUAV Pixhawk V6X v2（FMUv6X，PX4 cuav_fmu-v6x_default，≥1.17.0）
+伴飞：Orange Pi 5 Plus 16GB（RK3588，Ubuntu 24.04 arm64 + ROS 2 Jazzy）
+链路：V6X TELEM2 <-> Orange Pi UART6_M1（pin 8/10，3.3V，921600）
+```
+
+已完成的文档/配置：
+
+- `docs/hardware/BOM.md`：采购清单与预算；
+- `docs/hardware/WIRING.md`：供电、TELEM/UART、Ethernet、RC、投放接线；
+- `docs/hardware/FLASHING.md`：V6X 刷 PX4、Orange Pi 刷 Ubuntu、ROS 2/mavlink-router 部署、联调与放飞检查；
+- `hardware/params/parabola_v6x.params`：实机 PX4 参数模板；
+- `hardware/rk3588/mavlink-router.conf`：RK3588 MAVLink 路由配置。
+
+> **状态说明：实机尚未采购完成/未上机，未做台架和飞行验证。** 上述步骤依据 PX4、CUAV、Orange Pi 和 ROS 2 官方文档编写；首次实机操作必须按台架检查表逐项确认。
+
 ## 已知限制 / 说明
 
 - PX4 SITL 自带的 `GstCameraSystem` 会自动把 FPV/下视推到 **5600/5601**；在 GUI 启动时本机遇到 `GstNvAutoGpuH264Enc ... rc-mode` 属性错误并 “Failed to link GStreamer elements”。这只影响 5600/5601 原始流；本包 5602 合成流不受影响。

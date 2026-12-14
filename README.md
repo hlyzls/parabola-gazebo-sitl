@@ -38,7 +38,12 @@
 ```text
 gazebo_sitl_ros2/
 ├─ README.md / INSTALL_WINDOWS.md / INSTALL_UBUNTU.md / QGC_VIDEO.md / VALIDATION.md
-├─ docs/                          验证截图
+├─ docs/
+│  ├─ demo/                       验证截图与统一演示数据
+│  └─ hardware/                   实机采购/接线/刷机（CUAV V6X + RK3588）
+├─ hardware/
+│  ├─ params/parabola_v6x.params  实机 PX4 参数模板
+│  └─ rk3588/mavlink-router.conf  RK3588 MAVLink 路由配置
 ├─ scripts/
 │  ├─ setup_wsl.ps1              Windows 管理员：WSL2/Ubuntu + 防火墙
 │  ├─ setup_ubuntu.sh            WSL Ubuntu：ROS2 Jazzy + Gazebo + PX4 + 依赖
@@ -248,9 +253,38 @@ python3 ground/parabola_mode.py --method mavlink
 
 三种方式最终都是 PX4 的 `AUTO.MISSION`；区别只是入口是遥控器开关、SITL 开关模拟，还是 MAVLink 模式命令。QGC 看到的模式名都是 **Mission**。
 
+## 实机硬件与刷机
+
+实机核心硬件已确定：
+
+| 角色 | 选定型号 |
+|---|---|
+| 飞控 | **CUAV Pixhawk V6X v2**（FMUv6X / STM32H7） |
+| 伴飞电脑 | **Orange Pi 5 Plus 16GB**（Rockchip RK3588） |
+
+完整采购清单、接线和刷机步骤：
+
+- [实机硬件总览](docs/hardware/README.md)
+- [采购清单 BOM](docs/hardware/BOM.md)
+- [供电/串口/Ethernet/投放接线](docs/hardware/WIRING.md)
+- [CUAV V6X 刷 PX4 + Orange Pi 刷 Ubuntu + ROS 2 部署](docs/hardware/FLASHING.md)
+- [实机 PX4 参数模板](hardware/params/parabola_v6x.params)
+- [RK3588 mavlink-router 配置](hardware/rk3588/mavlink-router.conf)
+
+关键约定：
+
+- V6X v2 的 PX4 目标是 `cuav_fmu-v6x_default`（PX4 ≥ 1.17.0）；v1 是 `px4_fmu-v6x_default`，**两者固件不通用**；
+- V6X 不给舵机供电，必须外接 5V/6V BEC；V6X 电池监测走 **CAN PMU lite**，不用 ADC 分压；
+- Orange Pi 与 V6X 用 **TELEM2 ↔ UART6_M1（pin 8/10，3.3V，共地）**，不要接 TELEM 的 5V；
+- 实机用 PX4 标准固定翼 airframe；`22000_gz_rc_cessna_dual_cam` 仅用于 Gazebo SITL，**不要刷到实机**。
+
+> 实机仍处于采购/装配阶段，尚未上机飞行验证；上面的文档是可执行的工程手册，不是飞行安全认证。
+
 ## 重要限制
 
 - 这套包没有把 Gazebo 图像送回 MATLAB；目标坐标/弹道/航线下达仍由地面端项目处理。
+- 实机 CUAV V6X v2 + Orange Pi 5 Plus 仍在采购/装配阶段，**尚未上机飞行验证**；`docs/hardware/` 是刷机与接线手册，不是飞行安全认证。
+- 当前 `vision_video_node.py` 读取 Gazebo 话题；实机需要改成 V4L2/ROS 2 图像源，这是后续软件适配项。
 - PX4 固定翼 SITL 需要手动起飞（或使用 PX4 的 takeoff 命令）；本项目 `MissionRunner` 不支持自动起飞。
 - `rc_cessna_dual_cam` 以 PX4 `rc_cessna` 为基准；PX4/Gazebo 版本升级后，SDF/airframe 可能需要同步。
 - WSLg 的 Gazebo GUI 实测为软件渲染（llvmpipe / copy mode）。如果 OpenGL 黑屏，使用 `LIBGL_ALWAYS_SOFTWARE=1`（仍是图形界面，只是软件渲染）。
@@ -273,6 +307,14 @@ python3 ground/parabola_mode.py --method mavlink
 
 ```bash
 git clone https://github.com/hlyzls/parabola-gazebo-sitl.git
+```
+
+日常改动一键提交并推送（Windows PowerShell）：
+
+```powershell
+.\scripts\sync_github.ps1 -Message "Update PARABOLA project"
+# 如果 git 直连被重置，走本机 FlClash：
+.\scripts\sync_github.ps1 -Message "Update PARABOLA project" -Proxy http://127.0.0.1:7890
 ```
 
 `build/`、`install/`、`log/`、`.venv/`、`__pycache__/` 已在 `.gitignore` 中排除。验证截图在 `docs/`。

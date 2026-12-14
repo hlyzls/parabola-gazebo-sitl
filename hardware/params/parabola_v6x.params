@@ -1,0 +1,33 @@
+# PX4 parameters for the PARABOLA fixed-wing on CUAV V6X v2.
+# Load with QGC: Parameters -> Tools -> Load from file.
+# After loading, complete RC calibration, airframe selection and actuator mapping in QGC.
+# Do NOT load SITL-only RC_CHAN_CNT / COM_RC_IN_MODE values on a real aircraft.
+
+# Mode switch: RC channel 5, six-position switch, slot 3 = Mission (PARABOLA)
+RC_MAP_FLTMODE 5
+COM_FLTMODE1 0
+COM_FLTMODE2 2
+COM_FLTMODE3 3
+COM_FLTMODE4 4
+COM_FLTMODE5 5
+COM_FLTMODE6 11
+
+# Fixed-wing takeoff / landing
+# 实机建议装空速管；FW_USE_AIRSPD=0 仅用于暂未装空速时的低风保守试飞。
+FW_USE_AIRSPD 0
+SYS_HAS_NUM_ASPD 0
+RWTO_TKOFF 1
+FW_LND_ANG 20
+
+# Payload release: PWM servo gripper on AUX5 (assign Gripper in Actuators)
+PD_GRIPPER_TYPE 0
+PD_GRIPPER_TO 1.0
+
+# Companion link (set these in QGC after wiring, not here):
+#   MAV_1_CONFIG = TELEM2
+#   MAV_1_MODE   = Onboard
+#   SER_TEL2_BAUD = 921600
+#
+# For ROS 2 uXRCE-DDS instead of MAVLink:
+#   UXRCE_DDS_CFG = TELEM2
+#   SER_TEL2_BAUD = 921600
