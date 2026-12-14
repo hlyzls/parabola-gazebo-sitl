@@ -2,7 +2,7 @@
 
 本目录是一次**统一状态**的演示记录：固定翼被锁定在经典五边航线的**下风边、靶标正上方**，因此 Gazebo、下视相机、MATLAB 和 QGC 视频中的高度/速度/航向/目标数据一致，便于逐项核对。
 
-![任务总览](docs/demo/05_mission_board.jpg)
+![任务总览](05_mission_board.jpg)
 
 ## 1. 场景与航线
 
@@ -11,7 +11,7 @@
 - 世界：`px4_assets/worlds/parabola_baylands.sdf`
 - 航线：经典五边（起飞→一转弯→二转弯/下风边→三转弯/基线→四转弯/最后进近着陆）。
 
-![五边航线](docs/demo/06_five_leg_route.png)
+![五边航线](06_five_leg_route.png)
 
 | 航段 | 局部坐标 (N, E) | 高度 | 说明 |
 |---|---|---|---|
@@ -45,11 +45,11 @@
 
 ### Gazebo（Baylands + 靶标 + 固定翼）
 
-![Gazebo](docs/demo/01_gazebo_baylands.png)
+![Gazebo](01_gazebo_baylands.png)
 
 ### QGC 地面站实时视频（靶标锁定）
 
-![QGC](docs/demo/02_qgc_video_downwind.png)
+![QGC](02_qgc_video_downwind.png)
 
 > QGC 视频源：`UDP h.264 Video Stream`，`0.0.0.0:5602`。截图时使用“纯视频”模式，所以顶部显示 `Disconnected`；把 QGC 的 MAVLink 连到 `udp:14550` 即可同时显示飞行遥测。
 
@@ -74,7 +74,7 @@ QGC 与 PX4 的 MAVLink 连接另有一张截图（`Ready / Hold`）：
 
 ### 下视相机 + ArUco 识别
 
-![下视相机](docs/demo/03_camera_annotated.jpg)
+![下视相机](03_camera_annotated.jpg)
 
 - 绿框：ArUco ID 0；
 - 红色十字：靶标像素中心；
@@ -83,7 +83,7 @@ QGC 与 PX4 的 MAVLink 连接另有一张截图（`Ready / Hold`）：
 
 ### MATLAB 地面端实时抛物线
 
-![MATLAB](docs/demo/04_matlab_downwind.png)
+![MATLAB](04_matlab_downwind.png)
 
 - `ALT 30.0 m`、`GS 20.0 m/s`；
 - `T_FALL 2.47 s`、`REACH 49.5 m`、`MISS 49.5 m`；
