@@ -130,7 +130,14 @@ sudo systemctl enable --now mavlink-router
 ```
 
 - QGC 在同一个网络里连 `udp://<Pi_IP>:14550`。
-- 验证：QGC 能看到心跳、姿态、GPS；`mavlink status` 里 TELEM2 有收发。
+- 验证：
+
+```bash
+sudo systemctl status mavlink-router --no-pager
+sudo journalctl -u mavlink-router -n 50 --no-pager
+```
+
+QGC 能看到心跳、姿态、GPS；`mavlink status` 里 TELEM2 有收发。
 
 > `mavlink-router` 的包名/版本在不同 Ubuntu 源可能不同；如果没有 apt 包，按 [FLASHING.md](FLASHING.md) 从源码编译。
 
