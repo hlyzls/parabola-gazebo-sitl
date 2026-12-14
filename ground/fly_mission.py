@@ -3,19 +3,19 @@
 
 Mission:
   1. AUTO takeoff at the current home position
-  2. fly over the ArUco target at the requested altitude
-  3. continue 120 m past the target
-  4. return to launch
+  2. fly around the five-leg PARABOLA pattern
+  3. release the payload (DO_GRIPPER) directly over the ArUco target
+  4. continue to the downwind end, base leg, and land
 
-The script talks to the PX4 SITL "onboard" MAVLink instance on UDP 14540
-(bind local 14540, PX4 listens on 14580).  It does not interfere with QGC's
-normal GCS link on 14550.
+The script talks to the PX4 SITL "onboard" MAVLink instance on UDP 14030
+and does not interfere with QGC's normal GCS link on 14550.
 """
 
 from __future__ import annotations
 
 import argparse
 import math
+import struct
 import time
 
 from pymavlink import mavutil
@@ -60,10 +60,11 @@ def connect(url: str):
 
 
 def get_home(mav):
-    msg = mav.recv_match(type=["GLOBAL_POSITION_INT"], blocking=True, timeout=5)
-    if msg is None:
-        raise RuntimeError("no GLOBAL_POSITION_INT")
-    return msg.lat / 1e7, msg.lon / 1e7
+    msg = mav.recv_match(type=["GLOBAL_POSITION_INT"], blocking=True, timeout=8)
+    if msg is not None:
+        return msg.lat / 1e7, msg.lon / 1e7
+    print("WARN: no GLOBAL_POSITION_INT, using Baylands default home")
+    return 37.4121731, -121.9988790
 
 
 def offset_latlon(lat: float, lon: float, north_m: float, east_m: float):
@@ -90,18 +91,21 @@ def set_param(mav, name: str, value: float, timeout: float = 4.0) -> None:
 
 
 def set_param_int(mav, name: str, value: int, timeout: float = 4.0) -> None:
+    # PX4 INT32 parameters travel as raw integer bits inside the float field.
+    payload = struct.unpack("<f", struct.pack("<i", int(value)))[0]
     mav.mav.param_set_send(
         mav.target_system,
         mav.target_component,
         name.encode(),
-        float(value),
+        payload,
         mavutil.mavlink.MAV_PARAM_TYPE_INT32,
     )
     end = time.time() + timeout
     while time.time() < end:
         msg = mav.recv_match(type=["PARAM_VALUE"], blocking=True, timeout=0.5)
         if msg and msg.param_id.rstrip("\x00") == name:
-            print(f"PARAM {name}={msg.param_value} (int)")
+            shown = struct.unpack("<i", struct.pack("<f", msg.param_value))[0]
+            print(f"PARAM {name}={shown} (int)")
             return
     print(f"PARAM {name} set (no echo)")
 
@@ -260,6 +264,14 @@ def main():
                  autocontinue=1, p1=0, p2=0, p3=0, p4=0,
                  lat=lat, lon=lon, alt=args.alt)
         )
+        if abs(n - args.target_n) < 1e-6 and abs(e - n_leg) < 1e-6:
+            # Payload release directly over the target: DO_GRIPPER, action=release.
+            # Non-spatial command: use MAV_FRAME_MISSION (2), zero position.
+            items.append(
+                dict(frame=2, command=211, current=0,
+                     autocontinue=1, p1=1.0, p2=0.0, p3=0.0, p4=0.0,
+                     lat=0, lon=0, alt=0.0)
+            )
     items.append(
         dict(frame=MAV_FRAME_GLOBAL_RELATIVE_ALT_INT, command=21, current=0,
              autocontinue=1, p1=0, p2=0, p3=0, p4=0,

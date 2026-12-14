@@ -59,6 +59,19 @@ QGC 与 PX4 的 MAVLink 连接另有一张截图（`Ready / Hold`）：
 
 > 这张图里的参数提示框是因为 PX4 源码浅克隆没有 tag，`AUTOPILOT_VERSION` 报告为 `0.0.0`，QGC 因此提示缺少 `FW_ARP_MODE`、`CBRK_AIRSPD_CHK`；不是链路断开。链路状态本身是 `Ready / Hold`。
 
+### 一键 PARABOLA 模式（RC 第 5 通道第 3 档）
+
+![QGC Ready / Mission](07_qgc_mission_mode_bar.png)
+
+- `RC_MAP_FLTMODE=5`，`COM_FLTMODE3=3`（Mission）；
+- 遥控器第 5 通道从第 1 档（1000）拨到第 3 档（1400），QGC 顶部从 `Manual`/`Hold` 变为 **`Ready / Mission`**；
+- 对应的五边任务已包含第 4 项 `DO_GRIPPER`（下风边靶标正上方投放）；
+- SITL 没有物理遥控器时，用 `python3 ground/parabola_mode.py --method switch` 模拟同一动作。
+
+完整截图（模式、五边航线、视频小窗；参数提示框为已知 QGC 版本问题）：
+
+![QGC Mission 模式](07_qgc_mission_mode.jpg)
+
 ### 下视相机 + ArUco 识别
 
 ![下视相机](docs/demo/03_camera_annotated.jpg)

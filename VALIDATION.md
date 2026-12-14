@@ -189,10 +189,64 @@ HOME(0,0) -> UPWIND(150,0) -> CROSSWIND(150,120)
 
 ![任务总览](docs/demo/05_mission_board.jpg)
 
+### 10. 遥控器一号键进入 PARABOLA 任务模式
+
+PX4 参数映射：
+
+```text
+RC_MAP_FLTMODE = 5     # 第 5 通道作为六档模式开关
+COM_FLTMODE1   = 0     # Manual
+COM_FLTMODE2   = 2     # Position / Cruise
+COM_FLTMODE3   = 3     # Mission  <-- PARABOLA 五边任务
+COM_FLTMODE4   = 4     # Hold
+COM_FLTMODE5   = 5     # Return
+COM_FLTMODE6   = 11    # Land
+```
+
+SITL 没有真实接收机，`ground/set_flight_modes.py` 同时把模拟 RC 标定为 8 通道（`RC_CHAN_CNT=8`、`RC_MAP_ROLL/PITCH/THROTTLE/YAW=1..4`、`COM_RC_IN_MODE=2`），并用 `MAV_CMD_PREFLIGHT_STORAGE` 持久化。参数写入必须使用 PX4 的 INT32 原始位编码；如果直接把 `float(3.0)` 填进 `PARAM_VALUE`，PX4 会按浮点位模式存成 `1077936128`，模块读回后变成 0，表现为“开关档位对、模式不切换”。
+
+实测（SITL，`RC_CHANNELS_OVERRIDE` 模拟第 5 通道 1000 → 1400）：
+
+```text
+manual_control_switches.mode_slot = 3
+PX4 navigation mode = MISSION
+QGC 顶部状态 = Ready / Mission
+```
+
+![QGC Ready / Mission](docs/demo/07_qgc_mission_mode_bar.png)
+
+任务上传为 8 项，第 4 项（下风边靶标正上方）为 `MAV_CMD_DO_GRIPPER`（action=release），PX4 `MISSION_ACK type=0` 接受：
+
+```text
+sent item 0: 22 (NAV_TAKEOFF)
+sent item 1: 16 (NAV_WAYPOINT, UPWIND)
+sent item 2: 16 (NAV_WAYPOINT, CROSSWIND)
+sent item 3: 16 (NAV_WAYPOINT, DOWNWIND/TARGET)
+sent item 4: 211 (DO_GRIPPER, release)
+sent item 5: 16 (NAV_WAYPOINT, DOWNWIND_END)
+sent item 6: 16 (NAV_WAYPOINT, BASE)
+sent item 7: 21 (NAV_LAND)
+```
+
+SITL 一键复现：
+
+```bash
+python3 ground/fly_mission.py --target-n 60 --target-e 120 --base-north 300 --upload-only
+python3 ground/set_flight_modes.py --channel 5
+python3 ground/parabola_mode.py --method switch
+```
+
+完整 QGC 截图（模式、五边航线、视频小窗；参数提示框为已知 QGC 版本问题）：
+
+![QGC Mission 模式](docs/demo/07_qgc_mission_mode.jpg)
+
+> 当前 PX4 固定翼自动起飞/着陆仍在调参；本轮验证的是“开关 → Mission 模式 → 已上传任务”这一段，不代表自动起飞已经稳定。
+
 ## 已知限制 / 说明
 
 - PX4 SITL 自带的 `GstCameraSystem` 会自动把 FPV/下视推到 **5600/5601**；在 GUI 启动时本机遇到 `GstNvAutoGpuH264Enc ... rc-mode` 属性错误并 “Failed to link GStreamer elements”。这只影响 5600/5601 原始流；本包 5602 合成流不受影响。
 - QGC 截图时 `Comms Lost` 是因为 PX4 重启；QGC 重启/Connect 后恢复。
+- QGC 5.1.5 可能提示缺少 `FW_ARP_MODE`、`CBRK_AIRSPD_CHK`：PX4 浅克隆无 tag，`AUTOPILOT_VERSION=0.0.0`，QGC 使用了不匹配的参数元数据。点 OK 即可，不影响 RC 模式切换、任务上传和 5602 视频。
 - Gazebo GUI 窗口在 WSLg + 远程桌面环境下可能被其他窗口遮挡或最小化；任务栏/Alt+Tab 切回即可。即使窗口不可见，`/gui/screenshot` 仍能证明渲染正常。
 - 演示截图包使用**脚本化 SITL 姿态**锁定在下风边，以保证四路画面数据完全一致；PX4 固定翼自动起飞/五边自动飞行仍在调参，不能把截图当作已经完成真实自动起降的证据。
 - QGC 画面为“纯视频”模式截图，顶部 `Disconnected` 表示未接 MAVLink；连接 `udp:14550` 后才会同时显示飞行遥测。

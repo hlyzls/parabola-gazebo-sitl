@@ -49,6 +49,10 @@ gazebo_sitl_ros2/
 │  ├─ check_stack.sh             检查 Gazebo/ROS2/QGC/GStreamer/ArUco
 │  ├─ run_qgc_windows.ps1        启动 Windows QGC（自动找路径）
 │  └─ allow_qgc_firewall.ps1     Windows 防火墙放行 UDP 5600-5602/14550
+├─ ground/
+│  ├─ fly_mission.py             上传/监控五边任务（含 DO_GRIPPER 投放）
+│  ├─ set_flight_modes.py        RC 模式开关映射（槽 3 = Mission）
+│  └─ parabola_mode.py           SITL 一键进入 PARABOLA 模式
 ├─ px4_assets/
 │  ├─ models/rc_cessna_dual_cam/  固定翼 + FPV + 下视相机 SDF
 │  ├─ models/parabola_arucotag/   2m ArUco ID 0 目标
@@ -194,9 +198,55 @@ commander takeoff
 python3 ground/fly_mission.py --target-n 60 --target-e 120 --base-north 300 --upload-only
 ```
 
-然后在 QGC 的 Mission 页面检查 7 个航点并执行。任务顺序为：起飞→上风边→侧风边→下风边（靶标正上方）→下风边终点→基线边→着陆。
+然后在 QGC 的 Mission 页面检查 8 个任务项并执行。任务顺序为：起飞→上风边→侧风边→下风边（靶标正上方，**DO_GRIPPER 投放**）→下风边终点→基线边→着陆。
 
 > 当前 PX4 固定翼自动起飞仍在调参；首次试飞建议先在 QGC 中手动 Takeoff，稳定后再执行五边任务。
+
+## 飞行模式：一键进入 PARABOLA 五边任务
+
+本包把 PX4 的 `AUTO.MISSION` 固定映射到遥控器**第 5 通道的第 3 档**，作为 PARABOLA 任务的专用模式：
+
+| 档位 | PWM | PX4 模式 | 用途 |
+|---|---|---|---|
+| 1 | 1000 | Manual | 手动 |
+| 2 | 1200 | Position / Cruise | 巡航 |
+| 3 | **1400** | **Mission** | **PARABOLA 五边任务** |
+| 4 | 1600 | Hold | 等待/悬停 |
+| 5 | 1800 | Return | 返航 |
+| 6 | 2000 | Land | 着陆 |
+
+写入映射并持久化：
+
+```bash
+python3 ground/set_flight_modes.py --channel 5
+```
+
+脚本会设置 `RC_MAP_FLTMODE=5`、`COM_FLTMODE1..6`，并通过 `MAV_CMD_PREFLIGHT_STORAGE` 保存参数。QGC 的 **Vehicle Setup → Flight Modes** 会显示同一组映射。
+
+SITL 没有真实遥控器时，脚本还会把模拟接收机标定为 8 通道（`RC_CHAN_CNT=8`、四个摇杆映射、`COM_RC_IN_MODE=2`），这样 `RC_CHANNELS_OVERRIDE` 模拟的开关档位才会被 PX4 的 `manual_control` 接受。**真机请先在 QGC 完成 RC 校准，并加 `--no-rc-setup` 跳过这段 SITL 标定。**
+
+一键操作：
+
+1. 先上传五边任务（Mission 模式要求机上有任务，否则 PX4 会拒绝切换）：
+
+   ```bash
+   python3 ground/fly_mission.py --target-n 60 --target-e 120 --base-north 300 --upload-only
+   ```
+
+2. 解锁飞机（QGC Actions → Arm，或遥控器解锁）。
+3. 把遥控器飞行模式开关拨到**第 3 档**。QGC 顶部状态应从 `Hold`/`Manual` 变为 **`Mission`**，飞机按已上传的五边任务飞行，并在下风边靶标处执行 `DO_GRIPPER` 投放。
+
+SITL 演示时没有物理遥控器，可用下面的脚本模拟同一个开关动作：
+
+```bash
+# 模拟第 5 通道 1 档 -> 3 档（默认保持 8 秒）
+python3 ground/parabola_mode.py --method switch
+
+# 或者直接发送 AUTO.MISSION，等价于 QGC 模式下拉里选 Mission
+python3 ground/parabola_mode.py --method mavlink
+```
+
+三种方式最终都是 PX4 的 `AUTO.MISSION`；区别只是入口是遥控器开关、SITL 开关模拟，还是 MAVLink 模式命令。QGC 看到的模式名都是 **Mission**。
 
 ## 重要限制
 
@@ -205,6 +255,7 @@ python3 ground/fly_mission.py --target-n 60 --target-e 120 --base-north 300 --up
 - `rc_cessna_dual_cam` 以 PX4 `rc_cessna` 为基准；PX4/Gazebo 版本升级后，SDF/airframe 可能需要同步。
 - WSLg 的 Gazebo GUI 实测为软件渲染（llvmpipe / copy mode）。如果 OpenGL 黑屏，使用 `LIBGL_ALWAYS_SOFTWARE=1`（仍是图形界面，只是软件渲染）。
 - QGC 的 UDP H.264 需要 Windows 防火墙/正确的 WSL 网络模式；推荐 `.wslconfig` 的 `networkingMode=mirrored`。
+- QGC 5.1.5 可能弹出“固件缺少参数 `FW_ARP_MODE`、`CBRK_AIRSPD_CHK`”的提示。这是因为 PX4 源码浅克隆没有 tag，`AUTOPILOT_VERSION` 报告为 `0.0.0`，QGC 选用了不匹配的参数元数据；**不是链路断开，也不影响模式切换和视频**。
 - 本机 QGC 5.1.5 已验证：**5602** 合成流可正常播放并显示识别框；5600 是 PX4 自带原始 FPV，**不要**把 QGC 指到 5600 期待识别画面。
 - 若 QGC 在某些 Windows/远程桌面环境启用视频时崩溃，优先更新显卡驱动，或使用安装程序的 GPU Compatibility/Safe Mode；也可以先在界面里保持 Video=Disabled 启动，再设置 5602。
 - PX4 自带的 `GstCameraSystem` 在部分机器上会尝试 `GstNvAutoGpuH264Enc` 并失败（`rc-mode` 属性不存在），只影响 5600/5601 原始流，不影响本包 5602 合成流。
