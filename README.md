@@ -269,4 +269,10 @@ python3 ground/parabola_mode.py --method mavlink
 
 ## GitHub
 
-这个目录是自包含的，可直接 `git init`/上传。`build/`、`install/`、`log/`、`.venv/`、`__pycache__/` 已在 `.gitignore` 中排除。验证截图在 `docs/`。
+仓库：<https://github.com/hlyzls/parabola-gazebo-sitl>
+
+```bash
+git clone https://github.com/hlyzls/parabola-gazebo-sitl.git
+```
+
+`build/`、`install/`、`log/`、`.venv/`、`__pycache__/` 已在 `.gitignore` 中排除。验证截图在 `docs/`。
