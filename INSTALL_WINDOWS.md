@@ -54,8 +54,8 @@ glxinfo -B | head
 
 安装 QGroundControl（Windows 64 位）。QGC 会：
 
-- 通过 UDP 14550 连接 PX4 SITL（`networkingMode=mirrored` 时通常自动连上）；
-- 通过 UDP 5602 接收 ROS 2 合成的 H.264 视频。
+- 通过 UDP 14550 接收任务导演发送的模拟 PX4 MAVLink 遥测（`networkingMode=mirrored` 自动连上；旧版 PX4 路径则连接 PX4 SITL）；
+- 通过 UDP 5602 接收 ROS 2 合成的 H.264 视频（下视识别 + FPV + LiDAR 面板）。
 
 ### 防火墙
 
@@ -75,9 +75,9 @@ New-NetFirewallRule -DisplayName "Parabola PX4 MAVLink" -Direction Inbound -Prot
 ### 网络模式
 
 - 推荐 `.wslconfig` 的 `networkingMode=mirrored`：WSL 与 Windows 共享 localhost，QGC 连 `udp:14550`、视频 `127.0.0.1:5602` 最省事；
-- 如果改回 NAT：视频节点要发到 Windows 主机 IP，`run_sitl.sh` 会尝试用 WSL 默认网关；也可以在启动时显式：
+- 如果改回 NAT：用 `QGC_HOST` 指向 Windows 主机 IP（视频和模拟 MAVLink 都会发往该地址）：
   ```bash
-  QGC_HOST=192.168.x.x bash scripts/run_sitl.sh
+  QGC_HOST=192.168.x.x bash scripts/run_strike_demo.sh
   ```
   QGC 的 MAVLink 连接可能也需要手动添加 WSL IP:14550。
 

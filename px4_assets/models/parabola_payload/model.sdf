@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sdf version="1.9">
+  <model name="parabola_payload">
+    <link name="body">
+      <inertial>
+        <mass>1.2</mass>
+        <inertia>
+          <ixx>0.0020</ixx>
+          <ixy>0</ixy><ixz>0</ixz>
+          <iyy>0.0020</iyy>
+          <iyz>0</iyz>
+          <izz>0.0008</izz>
+        </inertia>
+      </inertial>
+
+      <!-- No collision geometry: the payload is kinematically attached under the
+           belly and its ballistic pose is integrated by the mission director, so
+           it can never push the aircraft while attached. -->
+
+      <!-- Inert training bomb: body + nose (points down) + tail band + four fins. -->
+      <visual name="body_visual">
+        <geometry><cylinder><radius>0.045</radius><length>0.10</length></cylinder></geometry>
+        <material>
+          <ambient>0.18 0.22 0.12 1</ambient>
+          <diffuse>0.25 0.31 0.16 1</diffuse>
+          <specular>0.35 0.35 0.35 1</specular>
+        </material>
+      </visual>
+      <visual name="nose_visual">
+        <pose>0 0 -0.080 3.14159265 0 0</pose>
+        <geometry><cone><radius>0.045</radius><length>0.060</length></cone></geometry>
+        <material>
+          <ambient>0.62 0.12 0.10 1</ambient>
+          <diffuse>0.80 0.16 0.12 1</diffuse>
+        </material>
+      </visual>
+      <visual name="tail_band">
+        <pose>0 0 0.045 0 0 0</pose>
+        <geometry><cylinder><radius>0.047</radius><length>0.020</length></cylinder></geometry>
+        <material>
+          <ambient>0.85 0.65 0.10 1</ambient>
+          <diffuse>0.95 0.75 0.15 1</diffuse>
+        </material>
+      </visual>
+      <visual name="fin_n">
+        <pose>0 0.052 0.040 0 0 0</pose>
+        <geometry><box><size>0.007 0.050 0.050</size></box></geometry>
+        <material><ambient>0.25 0.31 0.16 1</ambient><diffuse>0.30 0.38 0.20 1</diffuse></material>
+      </visual>
+      <visual name="fin_s">
+        <pose>0 -0.052 0.040 0 0 0</pose>
+        <geometry><box><size>0.007 0.050 0.050</size></box></geometry>
+        <material><ambient>0.25 0.31 0.16 1</ambient><diffuse>0.30 0.38 0.20 1</diffuse></material>
+      </visual>
+      <visual name="fin_e">
+        <pose>0.052 0 0.040 0 0 0</pose>
+        <geometry><box><size>0.050 0.007 0.050</size></box></geometry>
+        <material><ambient>0.25 0.31 0.16 1</ambient><diffuse>0.30 0.38 0.20 1</diffuse></material>
+      </visual>
+      <visual name="fin_w">
+        <pose>-0.052 0 0.040 0 0 0</pose>
+        <geometry><box><size>0.050 0.007 0.050</size></box></geometry>
+        <material><ambient>0.25 0.31 0.16 1</ambient><diffuse>0.30 0.38 0.20 1</diffuse></material>
+      </visual>
+
+      <gravity>true</gravity>
+      <velocity_decay />
+    </link>
+
+    <!-- The mission director commands the payload velocity: it tracks the belly
+         point before release and follows the integrated ballistic velocity after. -->
+    <plugin filename="gz-sim-velocity-control-system" name="gz::sim::systems::VelocityControl">
+      <initial_linear>0 0 0</initial_linear>
+      <initial_angular>0 0 0</initial_angular>
+    </plugin>
+
+    <plugin filename="gz-sim-pose-publisher-system" name="gz::sim::systems::PosePublisher">
+      <publish_model_pose>true</publish_model_pose>
+      <publish_link_pose>false</publish_link_pose>
+      <publish_visual_pose>false</publish_visual_pose>
+      <publish_collision_pose>false</publish_collision_pose>
+      <publish_sensor_pose>false</publish_sensor_pose>
+      <update_frequency>1000</update_frequency>
+    </plugin>
+
+    <static>0</static>
+  </model>
+</sdf>

@@ -12,6 +12,7 @@ Composites a 1280x720 frame and sends H.264/RTP to QGroundControl over UDP
 from __future__ import annotations
 
 import json
+import threading
 import time
 
 import cv2
@@ -22,6 +23,13 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image
 from std_msgs.msg import String
+
+try:
+    from gz.transport13 import Node as GzNode
+    from gz.msgs10 import pointcloud_packed_pb2 as PointCloudPacked
+except Exception:  # pragma: no cover - depends on Gazebo Python bindings
+    GzNode = None
+    PointCloudPacked = None
 
 try:
     import gi
@@ -78,6 +86,9 @@ class VisionVideoNode(Node):
         self.declare_parameter(
             "telemetry_json", "/mnt/d/parabola/gazebo_sitl_ros2/ground/telemetry.json"
         )
+        self.declare_parameter("front_lidar_topic", "/parabola/front_lidar/points/points")
+        self.declare_parameter("down_lidar_topic", "/parabola/down_lidar/points/points")
+        self.declare_parameter("enable_lidar", True)
 
         self.fpv_topic = str(self.get_parameter("fpv_topic").value)
         self.down_topic = str(self.get_parameter("down_topic").value)
@@ -90,14 +101,27 @@ class VisionVideoNode(Node):
         self.target_id = int(self.get_parameter("target_id").value)
         self.enable_qgc_stream = bool(self.get_parameter("enable_qgc_stream").value)
         self.telemetry_json = str(self.get_parameter("telemetry_json").value)
+        self.front_lidar_topic = str(self.get_parameter("front_lidar_topic").value)
+        self.down_lidar_topic = str(self.get_parameter("down_lidar_topic").value)
+        self.enable_lidar = bool(self.get_parameter("enable_lidar").value)
 
         self.bridge = CvBridge()
         self.latest_fpv: np.ndarray | None = None
         self.latest_down: np.ndarray | None = None
+        self.latest_down_stamp: float | None = None
         self.last_detection: dict = {}
         self.fps_measured = 0.0
         self._last_frame_time = time.monotonic()
         self._gst_pts = 0
+
+        self._lidar_lock = threading.Lock()
+        self.front_lidar_points = np.zeros((0, 3), dtype=np.float32)
+        self.down_lidar_points = np.zeros((0, 3), dtype=np.float32)
+        self.front_lidar_stamp = 0.0
+        self.down_lidar_stamp = 0.0
+        self.front_lidar_min = None
+        self.down_lidar_min = None
+        self._gz_node = None
 
         self.create_subscription(
             Image, self.fpv_topic, self._fpv_cb, qos_profile_sensor_data
@@ -108,7 +132,18 @@ class VisionVideoNode(Node):
         self.annotated_pub = self.create_publisher(
             Image, "/parabola/target/annotated", qos_profile_sensor_data
         )
+        self.composite_pub = self.create_publisher(
+            Image, "/parabola/composite", qos_profile_sensor_data
+        )
         self.status_pub = self.create_publisher(String, "/parabola/target/status", 10)
+        self.front_lidar_pub = self.create_publisher(
+            Image, "/parabola/lidar/front/annotated", qos_profile_sensor_data
+        )
+        self.down_lidar_pub = self.create_publisher(
+            Image, "/parabola/lidar/down/annotated", qos_profile_sensor_data
+        )
+        if self.enable_lidar:
+            self._start_lidar()
 
         self.detector = self._make_detector(
             str(self.get_parameter("aruco_dictionary").value)
@@ -128,6 +163,67 @@ class VisionVideoNode(Node):
                 "cv2.aruco is unavailable; video will stream without target overlay"
             )
 
+    # ------------------------------------------------------------------ lidar
+    def _start_lidar(self) -> None:
+        if GzNode is None or PointCloudPacked is None:
+            self.get_logger().warn(
+                "Gazebo Python transport not available; LiDAR panels disabled"
+            )
+            return
+        try:
+            node = GzNode()
+            node.subscribe(
+                PointCloudPacked.PointCloudPacked,
+                self.front_lidar_topic,
+                lambda msg: self._lidar_cb(msg, "front"),
+            )
+            node.subscribe(
+                PointCloudPacked.PointCloudPacked,
+                self.down_lidar_topic,
+                lambda msg: self._lidar_cb(msg, "down"),
+            )
+            self._gz_node = node
+            self.get_logger().info(
+                f"LiDAR topics: front={self.front_lidar_topic}  down={self.down_lidar_topic}"
+            )
+        except Exception as exc:
+            self.get_logger().warn(f"LiDAR subscription failed: {exc}")
+
+    def _lidar_cb(self, msg, which: str) -> None:
+        try:
+            step = int(msg.point_step)
+            n = int(msg.width) * int(msg.height)
+            if step <= 0 or n <= 0:
+                return
+            offsets = {f.name: int(f.offset) for f in msg.field}
+            if not all(k in offsets for k in ("x", "y", "z")):
+                return
+            raw = np.frombuffer(bytes(msg.data), dtype=np.uint8)
+            raw = raw[: n * step].reshape(n, step)
+            cols = []
+            for key in ("x", "y", "z"):
+                off = offsets[key]
+                cols.append(raw[:, off : off + 4].copy().view("<f4").reshape(-1))
+            pts = np.stack(cols, axis=1)
+            valid = np.isfinite(pts).all(axis=1) & (np.abs(pts) < 500.0).all(axis=1)
+            pts = pts[valid]
+            # Drop the all-zero sentinel points some Gazebo lidar configs emit.
+            pts = pts[np.linalg.norm(pts, axis=1) > 0.05]
+            ranges = np.linalg.norm(pts, axis=1)
+            min_range = float(ranges.min()) if ranges.size else None
+            stamp = float(msg.header.stamp.sec) + float(msg.header.stamp.nsec) * 1e-9
+            with self._lidar_lock:
+                if which == "front":
+                    self.front_lidar_points = pts.astype(np.float32, copy=False)
+                    self.front_lidar_stamp = stamp
+                    self.front_lidar_min = min_range
+                else:
+                    self.down_lidar_points = pts.astype(np.float32, copy=False)
+                    self.down_lidar_stamp = stamp
+                    self.down_lidar_min = min_range
+        except Exception as exc:
+            self.get_logger().warn(f"LiDAR parse failed ({which}): {exc}")
+
     # ------------------------------------------------------------------ inputs
     def _fpv_cb(self, msg: Image) -> None:
         try:
@@ -137,6 +233,9 @@ class VisionVideoNode(Node):
 
     def _down_cb(self, msg: Image) -> None:
         try:
+            self.latest_down_stamp = float(msg.header.stamp.sec) + float(
+                msg.header.stamp.nanosec
+            ) * 1e-9
             self.latest_down = self.bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8")
             if not getattr(self, "_down_logged", False):
                 self._down_logged = True
@@ -241,6 +340,65 @@ class VisionVideoNode(Node):
         except Exception:
             return "--", "--"
 
+    def _lidar_panel(self, pts: np.ndarray, which: str, width: int = 360, height: int = 210) -> np.ndarray:
+        img = np.zeros((height, width, 3), dtype=np.uint8)
+        img[:] = (17, 21, 29)
+        if which == "front":
+            max_range = 80.0
+            scale = (height - 40) / max_range
+            cx, cy = width // 2, height - 18
+        else:
+            max_range = 45.0
+            scale = (height - 28) / (2.0 * max_range)
+            cx, cy = width // 2, height // 2 + 4
+
+        # Range rings and cross-hairs.
+        ring_step = 20.0 if which == "front" else 15.0
+        r = ring_step
+        while r <= max_range + 0.1:
+            radius = int(round(r * scale))
+            cv2.circle(img, (cx, cy), radius, (45, 58, 72), 1, cv2.LINE_AA)
+            _put(img, f"{int(r)}m", (cx + radius - 22, cy - 4), 0.30, (90, 110, 130), 1)
+            r += ring_step
+        cv2.line(img, (cx, 22), (cx, cy), (45, 58, 72), 1)
+        cv2.line(img, (cx - (width // 2 - 8), cy), (cx + (width // 2 - 8), cy), (45, 58, 72), 1)
+
+        if pts.size:
+            if which == "front":
+                valid = (pts[:, 0] > -2.0) & (pts[:, 0] <= max_range) & (np.abs(pts[:, 1]) <= max_range)
+                px = cx + pts[:, 1] * scale
+                py = cy - pts[:, 0] * scale
+            else:
+                valid = (np.abs(pts[:, 0]) <= max_range) & (np.abs(pts[:, 1]) <= max_range)
+                px = cx + pts[:, 1] * scale
+                py = cy - pts[:, 0] * scale
+            valid &= np.isfinite(pts).all(axis=1)
+            if valid.any():
+                ranges = np.linalg.norm(pts[valid], axis=1)
+                norm = np.clip(ranges / max_range, 0.0, 1.0)
+                lut = cv2.applyColorMap(np.arange(256, dtype=np.uint8).reshape(256, 1), cv2.COLORMAP_TURBO)
+                colors = lut[(norm * 255).astype(np.uint8), 0]
+                px = np.clip(np.rint(px[valid]).astype(int), 0, width - 2)
+                py = np.clip(np.rint(py[valid]).astype(int), 0, height - 2)
+                for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1)):
+                    img[py + dy, px + dx] = colors
+        else:
+            _put(img, "WAITING FOR SCAN", (width // 2 - 92, height // 2), 0.5, (120, 140, 160), 1)
+
+        # Vehicle marker.
+        if which == "front":
+            cv2.fillPoly(img, [np.array([[cx, cy], [cx - 6, cy + 10], [cx + 6, cy + 10]])], (60, 220, 255))
+            title = "FRONT LIDAR  (top view, x=forward)"
+        else:
+            cv2.drawMarker(img, (cx, cy), (60, 220, 255), cv2.MARKER_TRIANGLE_UP, 14, 2)
+            title = "DOWN LIDAR  (top view, ground scan)"
+        cv2.rectangle(img, (0, 0), (width - 1, height - 1), (80, 110, 140), 1)
+        _put(img, title, (10, 18), 0.42, (210, 230, 245), 1)
+        min_r = self.front_lidar_min if which == "front" else self.down_lidar_min
+        if min_r is not None:
+            _put(img, f"nearest {min_r:5.1f} m   pts {len(pts)}", (10, height - 8), 0.40, (120, 230, 255), 1)
+        return img
+
     def _render(self) -> None:
         if self.latest_down is None and self.latest_fpv is None:
             return
@@ -250,6 +408,7 @@ class VisionVideoNode(Node):
             if self.latest_down is not None
             else (None, {"detected": False, "stamp": time.time()})
         )
+        detection["image_stamp"] = self.latest_down_stamp
         self.last_detection = detection
 
         canvas = np.zeros((self.height, self.width, 3), dtype=np.uint8)
@@ -260,7 +419,7 @@ class VisionVideoNode(Node):
 
         # FPV picture-in-picture, bottom-left.
         if self.latest_fpv is not None:
-            inset_w, inset_h = 426, 240
+            inset_w, inset_h = 380, 214
             inset = _fit_letterbox(self.latest_fpv, inset_w, inset_h)
             x0, y0 = 18, self.height - inset_h - 18
             canvas[y0 : y0 + inset_h, x0 : x0 + inset_w] = inset
@@ -268,6 +427,26 @@ class VisionVideoNode(Node):
             _put(canvas, "FPV", (x0 + 10, y0 + 28), 0.62, (80, 220, 255), 2)
         else:
             _put(canvas, "FPV WAITING", (30, self.height - 30), 0.6, (0, 190, 255), 2)
+
+        # LiDAR scan panels, right side: front lidar (top) and downward lidar (bottom).
+        if self.enable_lidar:
+            with self._lidar_lock:
+                front_pts = self.front_lidar_points.copy()
+                down_pts = self.down_lidar_points.copy()
+            front_panel = self._lidar_panel(front_pts, "front")
+            down_panel = self._lidar_panel(down_pts, "down")
+            px0 = self.width - front_panel.shape[1] - 16
+            py0 = 56
+            canvas[py0 : py0 + front_panel.shape[0], px0 : px0 + front_panel.shape[1]] = front_panel
+            py1 = py0 + front_panel.shape[0] + 10
+            canvas[py1 : py1 + down_panel.shape[0], px0 : px0 + down_panel.shape[1]] = down_panel
+            for topic, panel in ((self.front_lidar_pub, front_panel), (self.down_lidar_pub, down_panel)):
+                try:
+                    msg = self.bridge.cv2_to_imgmsg(panel, encoding="bgr8")
+                    msg.header.stamp = self.get_clock().now().to_msg()
+                    topic.publish(msg)
+                except Exception as exc:
+                    self.get_logger().warn(f"lidar image publish failed: {exc}")
 
         _put(canvas, "PARABOLA SITL  /  DOWN + TARGET", (18, 30), 0.68, (240, 245, 250), 2)
         alt_txt, spd_txt = self._telemetry_text()
@@ -289,12 +468,15 @@ class VisionVideoNode(Node):
             self.fps_measured = 0.9 * self.fps_measured + 0.1 * instant if self.fps_measured else instant
         _put(canvas, f"{self.fps_measured:4.1f} fps  UDP {self.qgc_port}", (self.width - 260, 30), 0.5, (180, 200, 215), 1)
 
-        # Publish the annotated down image (useful for future target-coordinate work).
+        # Publish the annotated down image and the full QGC composite (camera + LiDAR panels).
         try:
             annotated_down = down_annotated if down_annotated is not None else canvas
             msg = self.bridge.cv2_to_imgmsg(annotated_down, encoding="bgr8")
             msg.header.stamp = self.get_clock().now().to_msg()
             self.annotated_pub.publish(msg)
+            comp_msg = self.bridge.cv2_to_imgmsg(canvas, encoding="bgr8")
+            comp_msg.header.stamp = msg.header.stamp
+            self.composite_pub.publish(comp_msg)
         except Exception as exc:
             self.get_logger().warn(f"annotated publish failed: {exc}")
 
@@ -302,6 +484,10 @@ class VisionVideoNode(Node):
         status["fps"] = float(self.fps_measured)
         status["qgc_host"] = self.qgc_host
         status["qgc_port"] = self.qgc_port
+        status["front_lidar_min_m"] = self.front_lidar_min
+        status["down_lidar_min_m"] = self.down_lidar_min
+        status["front_lidar_points"] = int(len(self.front_lidar_points))
+        status["down_lidar_points"] = int(len(self.down_lidar_points))
         try:
             self.status_pub.publish(String(data=json.dumps(status)))
         except Exception:

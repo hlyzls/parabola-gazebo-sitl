@@ -57,13 +57,18 @@ ros2 pkg prefix ros_gz_bridge >/dev/null 2>&1 && echo "ros_gz_bridge: OK" || ech
 ros2 pkg prefix parabola_gz_bridge >/dev/null 2>&1 && echo "parabola_gz_bridge: OK" || echo "parabola_gz_bridge: not built"
 for f in \
   "$PX4_DIR/Tools/simulation/gz/models/rc_cessna_dual_cam/model.sdf" \
+  "$PX4_DIR/Tools/simulation/gz/models/rc_cessna_strike/model.sdf" \
+  "$PX4_DIR/Tools/simulation/gz/models/parabola_payload/model.sdf" \
   "$PX4_DIR/Tools/simulation/gz/models/parabola_arucotag/model.sdf" \
-  "$PX4_DIR/Tools/simulation/gz/worlds/parabola_aruco.sdf"; do
+  "$PX4_DIR/Tools/simulation/gz/worlds/parabola_aruco.sdf" \
+  "$PX4_DIR/Tools/simulation/gz/worlds/parabola_baylands.sdf" \
+  "$PX4_DIR/Tools/simulation/gz/worlds/parabola_open_field.sdf"; do
   [[ -f "$f" ]] && echo "asset: OK $f" || echo "asset: MISSING $f"
 done
 
 echo
-echo "When SITL is running:"
-echo "  ros2 topic list | grep camera"
+echo "When the strike demo is running:"
+echo "  ros2 topic list | grep parabola"
 echo "  ros2 topic echo /parabola/target/status --once"
-echo "  gz topic -l | grep -E 'fpv_camera|down_camera'"
+echo "  ros2 topic hz /parabola/composite"
+echo "  gz topic -l | grep -E 'fpv_camera|down_camera|lidar'"

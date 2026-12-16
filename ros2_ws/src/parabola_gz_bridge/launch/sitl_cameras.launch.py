@@ -58,7 +58,7 @@ def _setup(context, *args, **kwargs):
 def generate_launch_description():
     return LaunchDescription(
         [
-            DeclareLaunchArgument("world", default_value="parabola_baylands"),
+            DeclareLaunchArgument("world", default_value="parabola_open_field"),
             DeclareLaunchArgument("model", default_value="rc_cessna_dual_cam_0"),
             DeclareLaunchArgument("qgc_host", default_value="127.0.0.1"),
             DeclareLaunchArgument("qgc_port", default_value="5602"),

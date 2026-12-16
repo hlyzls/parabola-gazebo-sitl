@@ -1,37 +1,48 @@
-# PARABOLA Gazebo SITL + ROS 2 + QGC 实时视频
+# PARABOLA 固定翼自主打击演示（Gazebo + ROS 2 + QGC 实时视频）
 
-这是一套**固定翼** PX4 Gazebo SITL 部署包，目标是把本项目从“纯 Python 仿真”推进到：
+这是一套**固定翼** Gazebo/ROS 2 仿真与地面站演示包，当前主流程为**开放场地自主打击任务**：
 
-- Gazebo 图形化显示固定翼（`rc_cessna_dual_cam`）；
-- 机头 **FPV 前视相机** + 机腹 **下视相机**；
-- ROS 2 桥接两个 Gazebo 相机话题；
-- 下视画面做 ArUco 目标识别并标注；
-- 合成画面通过 **UDP H.264 / RTP** 实时送到 QGroundControl（默认 **5602**）；
-- FPV 作为画中画，下视/识别画面为主画面；
-- 仍由 PX4 提供飞控动力学、GPS/IMU、MAVLink、任务和投放命令。
+- 开放、无障碍的 `parabola_open_field` 场地，固定翼在跑道上滑跑起飞；
+- 机头 **FPV 前视相机**、机腹 **下视相机**，以及 **前向 LiDAR / 下向 LiDAR**；
+- 下视相机做 ArUco 目标识别（绿色框/ID/中心点），用图像时间戳 + 飞机位姿把像素投影成地面坐标；
+- 先按粗略搜索航线飞行，发现目标后自动规划 **Dubins 最优打击航线**；
+- 机腹挂载**独立物理载荷模型** `parabola_payload`，在计算好的投放点释放，继承飞机速度、受重力下落；
+- 记录**实际仿真落点**并计算脱靶量（实测约 **4–5 cm**，满足 `< 0.10 m` 要求）；
+- 落地后自动切换到 **RTL** 沿 Dubins 航线返航，回到起点上空进入 Hold；
+- 任务导演通过模拟 PX4 MAVLink 向 QGroundControl 推送心跳/位置/姿态/模式（起飞→任务→RTL→Hold）；
+- 下视识别画面 + FPV 画中画 + 两块 LiDAR 扫描面板合成为一路 H.264/RTP（UDP **5602**）显示在 QGC。
 
-> 这套包解决的是“固定翼双相机 + QGC 实时视频 + ROS 2 图像桥”。它不把图片送回 MATLAB；目标坐标/弹道/航线仍由本项目地面端求解，后续可通过 ROS 2 或 UDP 再接。
+> 旧版 PX4 飞行路径与 Baylands 五边演示仍保留（模型/世界/脚本/截图都在），但 PX4 固定翼自动起飞在该 SITL 中不稳定，**新的自主打击演示不依赖 PX4 飞行**，由 `ground/parabola_mission.py` 作为任务导演用 Gazebo 速度控制和模拟 MAVLink 完成全流程。
 
-![QGC 实时视频](docs/qgc_video_pip.png)
+![目标检测 + LiDAR 合成画面](docs/strike_target_detected.jpg)
 
-*QGroundControl 5.1.5 的视频小窗实时显示合成画面；画面中检测到 ArUco ID 0，并画出绿色目标框。*
+*QGC 5602 合成流：下视相机识别到 ArUco ID 0，右侧为前向/下向 LiDAR 顶视图，左下为 FPV 画中画。*
 
-本机实际部署与验证记录见 [VALIDATION.md](VALIDATION.md)。
-
-本轮统一数据的截图包（Gazebo、QGC、下视相机、MATLAB、五边航线图）见 **[docs/demo/DEMO.md](docs/demo/DEMO.md)**：
-
-![任务总览](docs/demo/05_mission_board.jpg)
+本机实际部署与验证记录见 [VALIDATION.md](VALIDATION.md)；历史 Baylands 五边截图包见 [docs/demo/DEMO.md](docs/demo/DEMO.md)。
 
 ## 端口与画面
 
 | 端口 | 内容 | 说明 |
 |---|---|---|
-| **5602** | **本包的合成视频** | 下视识别主画面 + FPV 画中画，**QGC 应使用这个端口** |
-| 5600 | PX4/Gazebo 自带原始 FPV | 可选；取决于 PX4 的 GStreamer 编码器是否可用 |
-| 5601 | PX4/Gazebo 自带原始下视 | 可选；没有识别框 |
-| 14550 | PX4 MAVLink | QGC 自动连接 |
+| **5602** | **本包合成视频流** | 下视识别主画面 + FPV 画中画 + 前向/下向 LiDAR 面板，**QGC 选这个端口** |
+| **14550** | **模拟 MAVLink 遥测** | 任务导演发送 PX4 心跳/位置/姿态/模式，QGC 自动连接即可看到飞机状态 |
+| 5600 / 5601 | PX4 SITL 自带原始 FPV / 下视 | 仅旧版 PX4 路径可能使用，没有识别框/LiDAR；本包演示不依赖 |
 
-5600/5601 是 PX4 SITL 的 `GstCameraSystem` 自动推流，不是本包生成的；部分机器上它会因为 NVIDIA 编码器回退失败而不工作。**本包的视频链路不依赖它**，QGC 固定看 5602 即可。
+QGC 视频设置：
+
+- Source: **UDP h.264 Video Stream**
+- UDP URL/Port: **`0.0.0.0:5602`**
+- Aspect Ratio: Auto
+
+也可以直接写入 `QGroundControl.ini`：
+
+```ini
+[Video]
+videoSource=UDP h.264 Video Stream
+udpUrl=0.0.0.0:5602
+```
+
+QGC 的 MAVLink 会自动监听 `udp:14550` 并接收本演示任务导演发来的遥测；屏幕顶部模式会随任务阶段显示 `Takeoff` / `Mission` / `RTL` / `Hold`（PX4 自定义模式编码）。
 
 ## 目录
 
@@ -39,43 +50,52 @@
 gazebo_sitl_ros2/
 ├─ README.md / INSTALL_WINDOWS.md / INSTALL_UBUNTU.md / QGC_VIDEO.md / VALIDATION.md
 ├─ docs/
-│  ├─ demo/                       验证截图与统一演示数据
+│  ├─ strike_target_detected.jpg  目标检测 + LiDAR 合成画面（本次验证）
+│  ├─ strike_lidar_composite.jpg  巡航段 LiDAR + FPV + 下视画面
+│  ├─ demo/                       验证数据与历史 Baylands 演示截图包
 │  └─ hardware/                   实机采购/接线/刷机（CUAV V6X + RK3588）
 ├─ hardware/
 │  ├─ params/parabola_v6x.params  实机 PX4 参数模板
 │  └─ rk3588/mavlink-router.conf  RK3588 MAVLink 路由配置
 ├─ scripts/
-│  ├─ setup_wsl.ps1              Windows 管理员：WSL2/Ubuntu + 防火墙
-│  ├─ setup_ubuntu.sh            WSL Ubuntu：ROS2 Jazzy + Gazebo + PX4 + 依赖
-│  ├─ install_px4_assets.sh      安装双相机固定翼模型/airframe/世界
-│  ├─ build_ros2.sh              colcon build
-│  ├─ run_sitl.sh                PX4 + Gazebo + ROS2 + 视频一条龙
-│  ├─ run_ros2.sh                已有 PX4/Gazebo 时只启动 ROS2 桥
-│  ├─ check_stack.sh             检查 Gazebo/ROS2/QGC/GStreamer/ArUco
-│  ├─ run_qgc_windows.ps1        启动 Windows QGC（自动找路径）
-│  └─ allow_qgc_firewall.ps1     Windows 防火墙放行 UDP 5600-5602/14550
+│  ├─ setup_wsl.ps1               Windows 管理员：WSL2/Ubuntu + 防火墙
+│  ├─ setup_ubuntu.sh             WSL Ubuntu：ROS2 Jazzy + Gazebo + PX4 + 依赖
+│  ├─ install_px4_assets.sh       安装固定翼/载荷/靶标模型、世界、airframe
+│  ├─ build_ros2.sh               colcon build
+│  ├─ run_strike_demo.sh          自主打击一条龙：Gazebo + ROS2/视频 + 任务导演
+│  ├─ run_sitl.sh                 同 run_strike_demo.sh（兼容旧入口）
+│  ├─ run_ros2.sh                 已有 Gazebo 时只启动 ROS2 桥/视觉/视频
+│  ├─ run_px4.sh                  旧版 PX4 固定翼路径（Baylands）
+│  ├─ check_stack.sh              检查 Gazebo/ROS2/QGC/GStreamer/ArUco/资产
+│  ├─ run_qgc_windows.ps1         启动 Windows QGC
+│  └─ allow_qgc_firewall.ps1      Windows 防火墙放行 UDP 5600-5602/14550
 ├─ ground/
-│  ├─ fly_mission.py             上传/监控五边任务（含 DO_GRIPPER 投放）
-│  ├─ set_flight_modes.py        RC 模式开关映射（槽 3 = Mission）
-│  └─ parabola_mode.py           SITL 一键进入 PARABOLA 模式
+│  ├─ parabola_mission.py         自主打击任务导演（视觉锁定/航线规划/投放/落点/RTL/MAVLink）
+│  ├─ telemetry.json              任务实时遥测（运行后生成，已 gitignore）
+│  ├─ demo_director.py            旧版脚本化姿态/MAVLink 演示
+│  ├─ fly_mission.py              旧版 PX4 五边任务上传/监控
+│  └─ parabola_ground_node.py     旧版地面投影/MATLAB 字段
 ├─ px4_assets/
-│  ├─ models/rc_cessna_dual_cam/  固定翼 + FPV + 下视相机 SDF
-│  ├─ models/parabola_arucotag/   2m ArUco ID 0 目标
-│  ├─ worlds/parabola_baylands.sdf 官方 Baylands + 五边靶标
-│  └─ airframes/22000_gz_rc_cessna_dual_cam
+│  ├─ gz_server.config            standalone Gazebo server 插件配置
+│  ├─ models/rc_cessna_strike/    固定翼 + 双相机 + 前/下 LiDAR + 速度控制 + 位姿发布
+│  ├─ models/parabola_payload/    机腹独立载荷（惰性训练弹，速度控制 + 位姿发布）
+│  ├─ models/rc_cessna_dual_cam/  旧版双相机固定翼（PX4 路径）
+│  ├─ models/parabola_arucotag/   2 m ArUco ID 0 靶标
+│  ├─ worlds/parabola_open_field.sdf  开放场地（当前主世界）
+│  ├─ worlds/parabola_baylands.sdf    旧版 Baylands + 五边靶标
+│  └─ airframes/22000_gz_rc_cessna_dual_cam  旧版 PX4 airframe
 ├─ ros2_ws/src/parabola_gz_bridge/
 │  ├─ launch/sitl_cameras.launch.py
-│  └─ parabola_gz_bridge/vision_video_node.py
-└─ QGC_VIDEO.md                    QGC 视频设置与排查
+│  └─ parabola_gz_bridge/vision_video_node.py  识别 + LiDAR 顶视图 + 合成推流
+└─ QGC_VIDEO.md
 ```
 
 ## 先决条件
 
-- Windows 11 + WSL2 + WSLg（图形界面）；
-- Ubuntu 24.04（匹配 ROS 2 Jazzy + Gazebo Harmonic）；
-- PX4-Autopilot（`main` 或与 Gazebo 匹配的稳定版）；
-- QGroundControl Windows（已验证 5.1.5）；
-- 本机硬件：Ultra 7 255HX / 32GB / RTX 5060 完全够用。
+- Windows 11 + WSL2 + WSLg（图形界面；也可 `HEADLESS=1` 无界面运行）；
+- Ubuntu 24.04（ROS 2 Jazzy + Gazebo Harmonic）；
+- PX4-Autopilot 源码/资源目录（用于提供 Gazebo 模型/世界资源与旧版路径，默认 `~/PX4-Autopilot`）；
+- QGroundControl Windows（已验证 5.1.5）。
 
 ## 快速开始
 
@@ -89,169 +109,144 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\setup_wsl.ps1
 ```
 
-按提示重启。然后打开 “Ubuntu 24.04” 终端。
+按提示重启。之后打开 “Ubuntu 24.04” 终端。
 
-### 2. WSL Ubuntu：安装 ROS 2 / Gazebo / PX4
+### 2. WSL Ubuntu：安装 ROS 2 / Gazebo / PX4 依赖
 
 ```bash
 cd /mnt/d/parabola/gazebo_sitl_ros2
 bash scripts/setup_ubuntu.sh
 ```
 
-这一步会下载较多内容（ROS 2、Gazebo、PX4、GStreamer），第一次通常需要 30–90 分钟，取决于网络；GitHub 较慢时脚本会使用 PX4 源码目录的已有克隆。
+首次安装耗时较长（ROS 2、Gazebo、PX4、GStreamer）；GitHub 慢时沿用已有 PX4 克隆。
 
-### 3. 检查/重装 PX4 资产（可选）
-
-`setup_ubuntu.sh` 已自动安装双相机模型、ArUco 世界和 airframe，并构建 ROS 2 工作空间。只有在你改了 PX4 路径或资产后才需要重跑：
+### 3. 安装/刷新 Gazebo 资产（可重复执行）
 
 ```bash
 bash scripts/install_px4_assets.sh
 bash scripts/build_ros2.sh
 ```
 
-默认 PX4 路径 `~/PX4-Autopilot`，可通过 `PX4_DIR=/path/to/PX4-Autopilot` 覆盖。
+会安装：`rc_cessna_strike`、`parabola_payload`、`rc_cessna_dual_cam`、`parabola_arucotag` 模型，`parabola_open_field` / `parabola_baylands` / `parabola_aruco` 世界，以及旧版 airframe 22000。默认 PX4 路径 `~/PX4-Autopilot`，可用 `PX4_DIR=...` 覆盖。
 
-### 4. 启动
+### 4. 启动自主打击演示
 
 ```bash
+cd /mnt/d/parabola/gazebo_sitl_ros2
+bash scripts/run_strike_demo.sh
+# 或者兼容旧入口：
 bash scripts/run_sitl.sh
 ```
 
-它会：
+脚本会：
 
-- 启动 PX4 + Gazebo（WSLg 图形界面）；
-- 等待相机话题；
-- 启动 ROS 2 桥和视频节点；
-- 向 QGC 发送 UDP H.264（默认 `127.0.0.1:5602`）。
+1. 刷新 Gazebo 资产；
+2. 启动 standalone Gazebo（默认带 GUI；`HEADLESS=1` 只启动 server），使用 `parabola_open_field` 世界和 `px4_assets/gz_server.config`；
+3. 启动 ROS 2 相机桥 + `vision_video_node`（ArUco 识别、LiDAR 顶视图、UDP 5602 合成推流）；
+4. 在前台启动 `ground/parabola_mission.py`，自动完成起飞→搜索→锁定→最优航线→投放→落点测量→RTL→Hold，同时向 UDP 14550 发送模拟 MAVLink。
 
-Gazebo 图形窗口由 WSLg 显示。若窗口暂时被其他窗口挡住，用 Windows 任务栏/Alt+Tab 切回即可；本包也提供了 `/gui/screenshot` 验证方式（见 [VALIDATION.md](VALIDATION.md)）。
+启动说明：
 
-### 5. QGC 设置
+- 1 kHz 物理步长 + 软件渲染下，第一批相机帧/状态话题可能需要约 30–90 s 才就绪；任务导演会自动等待 `/parabola/target/status` 就绪后再起飞，期间 QGC 视频可能短暂黑屏/等待，属正常启动过程。
+- Gazebo GUI 由 WSLg 显示；无显示环境自动退回 headless server。日志：`/tmp/parabola_gz.log`、`/tmp/parabola_ros2.log`。
+- 按 `Ctrl+C` 停止全部进程。
+- WSL 使用 NAT 时，用 `QGC_HOST=<Windows 主机 IP> bash scripts/run_strike_demo.sh`（视频和 MAVLink 都会发往该地址；推荐 `.wslconfig` 使用 `networkingMode=mirrored`）。
 
-先启动 QGC，再在 **Application Settings → Video** 设置：
+### 5. 启动 QGC 并观察
 
-- Source: **UDP h.264 Video Stream**
-- UDP URL/Port: **`0.0.0.0:5602`**
-- Aspect Ratio: Auto
-
-也可以直接写入（本机 QGC 5.1.5 已验证不会崩溃）：
-
-```ini
-[Video]
-videoSource=UDP h.264 Video Stream
-udpUrl=0.0.0.0:5602
-```
-
-Windows 下可直接运行：
+Windows PowerShell：
 
 ```powershell
 .\scripts\run_qgc_windows.ps1
 ```
 
-QGC 的 MAVLink 会自动连接 `udp:14550`；若 PX4 重启后显示 `Comms Lost`，点一下 Disconnect/Connect 或重启 QGC 即可。
+QGC 设置 Video 为 `UDP h.264 Video Stream / 0.0.0.0:5602`；MAVLink 自动连接 `udp:14550`。
 
-![QGC 实时画面](docs/qgc_stream_screenshot.jpg)
+演示中可以看到：
 
-*Fly 视图：地图 + 左下角实时视频小窗；截图时 PX4 刚重启，故显示 `Comms Lost`，视频链路仍正常。*
+- 合成视频：下视相机识别靶标 + FPV 画中画 + 右侧 FRONT LIDAR / DOWN LIDAR 面板；
+- 模式变化：`Takeoff` → `Mission` → `RTL` → `Hold`；
+- 地面端遥测 JSON：`ground/telemetry.json` 实时更新（阶段、目标估计、投放点、落点、脱靶量等）。
 
-Windows 防火墙需放行 UDP **5600-5602/14550**；脚本已包含，详见 [QGC_VIDEO.md](QGC_VIDEO.md)。
+## 自主打击任务流程
 
-## 画面布局
+主世界 `px4_assets/worlds/parabola_open_field.sdf`：
 
-- **主画面**：下视相机，ArUco 目标识别框/ID/中心点；
-- **左下角画中画**：FPV 前视；
-- 顶部：`PARABOLA SITL / DOWN + TARGET`；
-- 底部：目标状态、QGC 端口、FPS。
+- 1200 m × 1200 m 平坦草地，跑道沿 `x` 轴（`x=-20..220, y=0`）；起飞区无障碍；
+- 目标 `parabola_arucotag`（`DICT_4X4_50` ID 0，2 m × 2 m）位于局部坐标 **`(60, 120)`**、高度 `z=0.02`；
+- 另有航站楼、指挥塔、村庄、树木和四座山丘，用于 LiDAR 回波与航线避障检查；
+- 物理步长 `1 ms`（1000 Hz），PosePublisher 1 kHz，保证投放触发与落点测量时间分辨率。
 
-QGC 只有一路视频接收，所以采用“下视主画面 + FPV 画中画”的合成流；这同时满足“看到摄像头画面”和“看到识别目标画面”。
+任务状态机（`ground/parabola_mission.py`）：
 
-![识别画面](docs/tag_detected_annotated.jpg)
+| 阶段 | 行为 |
+|---|---|
+| `INIT` | 等待视觉链路出图，重置飞机/载荷到跑道起点 |
+| `TAKEOFF` | 速度控制滑跑并爬升到 30 m |
+| `ROUGH_ROUTE` | 粗略搜索航线：`(150,0)→(150,120)→(60,120)→(0,120)→(0,300)→(0,0)`（约五边） |
+| `ACQUIRE` | 下视相机识别到目标后保持航向，收集多帧观测并取中值 |
+| `STRIKE_ROUTE` | 规划并跟踪最优打击航线（Dubins） |
+| `FINAL` | 沿最终攻击航向 120 m 进近，横迹误差闭环修正，预测落点到达目标时投放 |
+| `FALL` | 载荷以释放瞬间飞机速度 + 重力 `g=9.80665` 自由下落；1 kHz 检测地面接触并测量实际落点 |
+| `RTL` | 从落点区域规划 Dubins 返航航线回起点，模式显示 `RTL` |
+| `COMPLETE` | 在起点上空 Hold，载荷保持在实际落点地面 |
 
-*10 m 高度、零重力悬停验证：DICT_4X4_50 ID 0，绿框与中心十字由 `vision_video_node` 绘制。*
+关键算法与约定：
 
-### 默认世界、五边航线与目标
+- **坐标**：局部 `x=N`、`y=E`、`z=up`；偏航 `0=+x`，正向朝 `+y`；
+- **目标定位**：取 `/parabola/target/status` 中的 `image_stamp`，插值该时刻飞机位姿；按 `1280×720`、HFOV 40°（`fx=fy=1758.3`）、下视相机偏移 `(0.03, 0, -0.12)` 构造三维射线，与 `z=0.02` 地面求交；多帧取中值（最近一次验证目标估计误差 **1.25 cm**）；
+- **最优打击航线**：枚举最终航向 `0°..355°`（步长 5°），转弯半径 45 m，最终直线段 120 m，对每个候选计算最短 Dubins 路径（LSL/RSR/LSR/RSL/RLR/LRL）并检查山丘安全间距，选择总航程最短的 `STRIKE_ROUTE + FINAL`；
+- **投放触发**：`FINAL` 阶段根据实际飞机速度（由位姿历史差分得到，而不是指令值）和当前高度计算落地时间 `t_fall = sqrt(2*(h - r)/g)`，当预测落点沿最终航向到达目标时在 1 kHz 循环中触发释放，不对载荷位置做水平瞬移；
+- **载荷模型**：`parabola_payload` 是独立模型；挂载阶段由速度控制跟踪机腹挂点；释放后按 `v_release` + 重力抛物线运动；地面接触用实际仿真位姿插值检测，脱靶量分别对估计目标和真实目标 `(60,120)` 计算；
+- **模拟 MAVLink**：`udpout:<QGC_HOST>:14550` 发送 sysid=1 固定翼/PX4 心跳、`GLOBAL_POSITION_INT`、`ATTITUDE`、`VFR_HUD`、`SYS_STATUS`，并响应任务上传请求；PX4 自定义模式编码：Takeoff `(4<<16)|2`、Mission `(4<<16)|4`、RTL `(4<<16)|5`、Hold `(4<<16)|3`。
 
-- 世界：`parabola_baylands`，官方 **Baylands** 模型（跑道、草地、树木、水面和园区建筑），首次运行会从 Gazebo Fuel 下载约 150 MB；
-- 目标模型：`parabola_arucotag`，`DICT_4X4_50` ID 0，2m × 2m；
-- 目标放在下风边航线正下方，局部坐标 `(60, 120)`，高度 `z=0.02`；
-- 经典五边航线（局部坐标，单位 m）：
+最近一次完整验证结果（详见 [VALIDATION.md](VALIDATION.md)）：
 
-  | 航段 | 坐标 (N,E) | 高度 |
-  |---|---|---|
-  | HOME/起飞 | (0,0) | 0→30 |
-  | 1 UPWIND | (150,0) | 30 |
-  | 2 CROSSWIND | (150,120) | 30 |
-  | 3 DOWNWIND/靶标 | (60,120) | 30 |
-  | 4 BASE | (0,300) | 30 |
-  | 5 FINAL/LAND | (0,0) | 30→0 |
+| 项目 | 数值 |
+|---|---|
+| 目标真实位置 | `(60.000, 120.000)` m |
+| 视觉估计位置（17 帧中值） | `(59.9924, 119.9901)` m（误差 **1.25 cm**） |
+| 规划结果 | 航向 **25°**，RSL，Dubins 320.7 m + 最终段 120 m |
+| 释放点 | `(15.673, 99.271)`，高度 29.35 m；速度 `(18.14, 8.46)` m/s |
+| 自由落体时间 | 2.444 s（实测地面接触 2.445 s） |
+| 实际落点 | `(60.0169, 119.9586)` m |
+| **落点误差（对真实靶标）** | **4.48 cm（< 0.10 m）** |
+| 返航 | Dubins LSL 385.9 m → 起点上空 Hold |
+| 载荷静止高度 | 约 0.049 m（保持在地面） |
 
-- 航线图见 [docs/demo/06_five_leg_route.png](docs/demo/06_five_leg_route.png)；
-- 目标只有 visual、没有 collision，不会影响滑跑；
-- 修改目标位置时编辑 `px4_assets/worlds/parabola_baylands.sdf` 中 `parabola_arucotag` 的 `<pose>`，保持 z≈0.02。
+## 画面布局与 LiDAR
 
-## 手动起飞 / 五边飞行
+![LiDAR 合成画面](docs/strike_lidar_composite.jpg)
 
-固定翼 SITL 不会自动起飞。启动后在 QGC 的 Actions 里执行 Takeoff，或在 PX4 控制台：
+- **主画面**：下视相机，ArUco 识别框/ID/中心点；
+- **左下角**：FPV 前视画中画；
+- **右上**：`FRONT LIDAR` 顶视图（机头安装，水平 ±60°、垂直 -45°~+15°、量程 0.4–100 m、80 m 距离环；可见前方地面弧线与障碍回波）；
+- **右下**：`DOWN LIDAR` 顶视图（机腹安装，水平 360°、垂直 -89°~-35° 地面锥形扫描、量程 0.35–80 m、45 m 距离环；30 m 高度可见多圈地面扫描环）；
+- 顶部：`PARABOLA SITL / DOWN + TARGET`；底部：目标状态、高度/地速；右上：FPS 与 UDP 端口。
 
-```bash
-commander takeoff
-```
+LiDAR 点云同时发布在 ROS 2 话题：
 
-也可以上传本包的五边任务：
+- `/parabola/lidar/front/annotated`、`/parabola/lidar/down/annotated`（渲染面板图像）；
+- `/parabola/composite`（完整 1280×720 合成画面，便于截图/调试）；
+- `/parabola/target/status`（JSON：检测像素、`image_stamp`、LiDAR 点数/最近距离、FPS）。
 
-```bash
-python3 ground/fly_mission.py --target-n 60 --target-e 120 --base-north 300 --upload-only
-```
+> 说明：本包不改动 Gazebo 自带 LiDAR 驱动；`vision_video_node` 直接通过 `gz.transport13` 订阅 Gazebo `PointCloudPacked` 点云话题 `/parabola/front_lidar/points/points` 与 `/parabola/down_lidar/points/points`，自行绘制顶视图面板，因此不依赖 ROS `ros_gz_bridge` 对点云消息的支持。
 
-然后在 QGC 的 Mission 页面检查 8 个任务项并执行。任务顺序为：起飞→上风边→侧风边→下风边（靶标正上方，**DO_GRIPPER 投放**）→下风边终点→基线边→着陆。
+## 旧版 PX4 固定翼路径（保留）
 
-> 当前 PX4 固定翼自动起飞仍在调参；首次试飞建议先在 QGC 中手动 Takeoff，稳定后再执行五边任务。
-
-## 飞行模式：一键进入 PARABOLA 五边任务
-
-本包把 PX4 的 `AUTO.MISSION` 固定映射到遥控器**第 5 通道的第 3 档**，作为 PARABOLA 任务的专用模式：
-
-| 档位 | PWM | PX4 模式 | 用途 |
-|---|---|---|---|
-| 1 | 1000 | Manual | 手动 |
-| 2 | 1200 | Position / Cruise | 巡航 |
-| 3 | **1400** | **Mission** | **PARABOLA 五边任务** |
-| 4 | 1600 | Hold | 等待/悬停 |
-| 5 | 1800 | Return | 返航 |
-| 6 | 2000 | Land | 着陆 |
-
-写入映射并持久化：
-
-```bash
-python3 ground/set_flight_modes.py --channel 5
-```
-
-脚本会设置 `RC_MAP_FLTMODE=5`、`COM_FLTMODE1..6`，并通过 `MAV_CMD_PREFLIGHT_STORAGE` 保存参数。QGC 的 **Vehicle Setup → Flight Modes** 会显示同一组映射。
-
-SITL 没有真实遥控器时，脚本还会把模拟接收机标定为 8 通道（`RC_CHAN_CNT=8`、四个摇杆映射、`COM_RC_IN_MODE=2`），这样 `RC_CHANNELS_OVERRIDE` 模拟的开关档位才会被 PX4 的 `manual_control` 接受。**真机请先在 QGC 完成 RC 校准，并加 `--no-rc-setup` 跳过这段 SITL 标定。**
-
-一键操作：
-
-1. 先上传五边任务（Mission 模式要求机上有任务，否则 PX4 会拒绝切换）：
-
-   ```bash
-   python3 ground/fly_mission.py --target-n 60 --target-e 120 --base-north 300 --upload-only
-   ```
-
-2. 解锁飞机（QGC Actions → Arm，或遥控器解锁）。
-3. 把遥控器飞行模式开关拨到**第 3 档**。QGC 顶部状态应从 `Hold`/`Manual` 变为 **`Mission`**，飞机按已上传的五边任务飞行，并在下风边靶标处执行 `DO_GRIPPER` 投放。
-
-SITL 演示时没有物理遥控器，可用下面的脚本模拟同一个开关动作：
+旧版路径仍可用：
 
 ```bash
-# 模拟第 5 通道 1 档 -> 3 档（默认保持 8 秒）
-python3 ground/parabola_mode.py --method switch
-
-# 或者直接发送 AUTO.MISSION，等价于 QGC 模式下拉里选 Mission
-python3 ground/parabola_mode.py --method mavlink
+bash scripts/run_px4.sh                         # PX4 + Gazebo，默认 parabola_baylands
+WORLD=parabola_baylands bash scripts/run_ros2.sh
 ```
 
-三种方式最终都是 PX4 的 `AUTO.MISSION`；区别只是入口是遥控器开关、SITL 开关模拟，还是 MAVLink 模式命令。QGC 看到的模式名都是 **Mission**。
+历史文档与截图：
+
+- Baylands 五边脚本化演示截图包：[docs/demo/DEMO.md](docs/demo/DEMO.md)
+- 旧版 PX4 任务上传：`ground/fly_mission.py`
+- 一键 PARABOLA 模式（RC 第 5 通道第 3 档）：`ground/set_flight_modes.py`、`ground/parabola_mode.py`
+- 旧版 `parabola_baylands` 世界和 22000 airframe 默认世界已恢复为 Baylands，避免与开放场地世界中的 `rc_cessna_dual_cam_0` 模型重名冲突。
 
 ## 实机硬件与刷机
 
@@ -282,24 +277,22 @@ python3 ground/parabola_mode.py --method mavlink
 
 ## 重要限制
 
-- 这套包没有把 Gazebo 图像送回 MATLAB；目标坐标/弹道/航线下达仍由地面端项目处理。
+- 本次自主打击演示使用 **standalone Gazebo + 速度控制 + Python 任务导演 + 模拟 MAVLink**；不经过 PX4 飞控动力学。PX4 固定翼 SITL 的自动起飞/长航时飞行在本机实测不稳定，因此旧版 PX4 路径仅作保留。
+- 模拟载荷是独立动力学模型由任务导演通过 `VelocityControl` 按重力抛物线驱动（非 Gazebo DetachableJoint 约束分离）；落点误差是实际仿真载荷位姿与真实靶标的距离，不是把载荷直接摆到目标上。
+- 本包没有把 Gazebo 图像送回 MATLAB；目标坐标/弹道/航线由 ROS 2 地面端/任务导演求解，`ground/telemetry.json` 可供 MATLAB 或其它监控读取。
 - 实机 CUAV V6X v2 + Orange Pi 5 Plus 仍在采购/装配阶段，**尚未上机飞行验证**；`docs/hardware/` 是刷机与接线手册，不是飞行安全认证。
 - 当前 `vision_video_node.py` 读取 Gazebo 话题；实机需要改成 V4L2/ROS 2 图像源，这是后续软件适配项。
-- PX4 固定翼 SITL 需要手动起飞（或使用 PX4 的 takeoff 命令）；本项目 `MissionRunner` 不支持自动起飞。
-- `rc_cessna_dual_cam` 以 PX4 `rc_cessna` 为基准；PX4/Gazebo 版本升级后，SDF/airframe 可能需要同步。
-- WSLg 的 Gazebo GUI 实测为软件渲染（llvmpipe / copy mode）。如果 OpenGL 黑屏，使用 `LIBGL_ALWAYS_SOFTWARE=1`（仍是图形界面，只是软件渲染）。
-- QGC 的 UDP H.264 需要 Windows 防火墙/正确的 WSL 网络模式；推荐 `.wslconfig` 的 `networkingMode=mirrored`。
-- QGC 5.1.5 可能弹出“固件缺少参数 `FW_ARP_MODE`、`CBRK_AIRSPD_CHK`”的提示。这是因为 PX4 源码浅克隆没有 tag，`AUTOPILOT_VERSION` 报告为 `0.0.0`，QGC 选用了不匹配的参数元数据；**不是链路断开，也不影响模式切换和视频**。
-- 本机 QGC 5.1.5 已验证：**5602** 合成流可正常播放并显示识别框；5600 是 PX4 自带原始 FPV，**不要**把 QGC 指到 5600 期待识别画面。
-- 若 QGC 在某些 Windows/远程桌面环境启用视频时崩溃，优先更新显卡驱动，或使用安装程序的 GPU Compatibility/Safe Mode；也可以先在界面里保持 Video=Disabled 启动，再设置 5602。
+- 1 kHz 物理步长 + WSLg 软件渲染时，Gazebo 初次出图/状态就绪可能需要约 30–90 s，整体仿真实时因子约 0.85–0.9；这是为 `< 10 cm` 投放精度付出的启动/性能代价。
+- QGC 5.1.5 可能弹出“固件缺少参数 `FW_ARP_MODE`、`CBRK_AIRSPD_CHK`”的提示（旧版 PX4 路径）；本演示的模拟 MAVLink 不一定上报完整参数/FW 版本，QGC 若提示参数差异，不影响视频和基本遥测显示。
+- 若 QGC 在某些 Windows/远程桌面环境启用视频时崩溃，优先更新显卡驱动，或使用安装程序的 GPU Compatibility / Safe Mode；也可以先在界面里保持 Video=Disabled 启动，再设置 5602。
 - PX4 自带的 `GstCameraSystem` 在部分机器上会尝试 `GstNvAutoGpuH264Enc` 并失败（`rc-mode` 属性不存在），只影响 5600/5601 原始流，不影响本包 5602 合成流。
 
 ## 后续接入
 
-- 把 ROS 2 的 `/parabola/target/status` JSON 接到地面 MATLAB/规划器；
-- 增加相机 `camera_info` 桥，做目标像素→地面的投影；
-- 增加 PX4 uXRCE-DDS 或 MAVLink 桥，把飞行状态/任务与视觉统一；
-- 增加自动起飞/投放机构仿真。
+- 实机侧把下视相机/LiDAR 换成真实设备数据源，并保留 `/parabola/target/status` 与 LiDAR 面板接口；
+- 把 ROS 2 的 `/parabola/target/status`、`/parabola/composite`、`ground/telemetry.json` 接到 MATLAB/其它地面端；
+- 实机投放机构（舵机/电磁阀）通过 PX4 或伴飞电脑 GPIO 触发，替换当前仿真载荷模型；
+- 增加相机 `camera_info` 桥与更精细的内参标定，用于真实镜头畸变校正。
 
 ## GitHub
 

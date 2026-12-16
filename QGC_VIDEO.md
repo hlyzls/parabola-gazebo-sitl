@@ -1,13 +1,16 @@
 # QGroundControl 实时视频设置
 
-本项目把 **FPV 前视 + 下视识别画面** 合成为一路 H.264 RTP，通过 UDP **5602** 发给 QGC。
+本项目把 **下视识别主画面 + FPV 前视画中画 + 前向/下向 LiDAR 扫描图** 合成为一路 H.264 RTP，通过 UDP **5602** 发给 QGC。
 
 QGC 的 Fly 视图可以同时看到：
 
 - 下视相机主画面；
 - ArUco 绿色识别框、ID、中心像素；
 - 左下角 FPV 前视画中画；
+- 右侧上下两个 LiDAR 顶视图面板（FRONT LIDAR / DOWN LIDAR，含距离环与点云）；
 - 顶部标题、底部目标状态/FPS/端口。
+
+自主打击演示中，`ground/parabola_mission.py` 还会通过 UDP **14550** 向 QGC 发送模拟 PX4 MAVLink 心跳/位置/姿态/模式（起飞、任务、投放后 RTL、返航完成 Hold）；QGC 的 MAVLink 自动连接即可看到飞行状态。
 
 ## 1. QGC 设置
 
@@ -79,7 +82,7 @@ ip route | awk '/^default/ {print $3}'
 启动时指定：
 
 ```bash
-QGC_HOST=172.x.x.x bash scripts/run_sitl.sh
+QGC_HOST=172.x.x.x bash scripts/run_strike_demo.sh
 ```
 
 QGC 的 MAVLink 连接可能也要手动添加 WSL IP:14550，或改用 mirrored。
@@ -88,10 +91,11 @@ QGC 的 MAVLink 连接可能也要手动添加 WSL IP:14550，或改用 mirrored
 
 - 主画面：下视相机，ArUco 识别框、ID、中心点；
 - 左下角：FPV 前视画中画；
-- 顶部：`PARABOLA SITL / DOWN + TARGET`；
-- 底部：目标检测状态、QGC 端口、FPS。
+- 右侧：上为 `FRONT LIDAR`（前向 120°、俯仰 -45°~+15°，80 m 距离环），下为 `DOWN LIDAR`（360° 地面扫描环，45 m 距离环）；
+- 顶部：`PARABOLA SITL / DOWN + TARGET`，右上 FPS/端口；
+- 底部：目标检测状态、高度/地速。
 
-QGC 只接收一路视频，所以用合成流同时显示两个相机；这样既能看 FPV，也能看到目标识别。
+QGC 只接收一路视频，所以用合成流同时显示相机、目标识别和 LiDAR；同样的合成画面也发布在 ROS 话题 `/parabola/composite`，单独面板在 `/parabola/lidar/front/annotated` 与 `/parabola/lidar/down/annotated`。
 
 ## 5. 黑屏排查
 

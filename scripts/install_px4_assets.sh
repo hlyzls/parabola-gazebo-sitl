@@ -14,10 +14,16 @@ MODEL_SRC="$ROOT/px4_assets/models/rc_cessna_dual_cam"
 MODEL_DST="$PX4_DIR/Tools/simulation/gz/models/rc_cessna_dual_cam"
 TARGET_SRC="$ROOT/px4_assets/models/parabola_arucotag"
 TARGET_DST="$PX4_DIR/Tools/simulation/gz/models/parabola_arucotag"
+STRIKE_SRC="$ROOT/px4_assets/models/rc_cessna_strike"
+STRIKE_DST="$PX4_DIR/Tools/simulation/gz/models/rc_cessna_strike"
+PAYLOAD_SRC="$ROOT/px4_assets/models/parabola_payload"
+PAYLOAD_DST="$PX4_DIR/Tools/simulation/gz/models/parabola_payload"
 WORLD_SRC="$ROOT/px4_assets/worlds/parabola_aruco.sdf"
 WORLD_DST="$PX4_DIR/Tools/simulation/gz/worlds/parabola_aruco.sdf"
 WORLD_BAY_SRC="$ROOT/px4_assets/worlds/parabola_baylands.sdf"
 WORLD_BAY_DST="$PX4_DIR/Tools/simulation/gz/worlds/parabola_baylands.sdf"
+WORLD_OPEN_SRC="$ROOT/px4_assets/worlds/parabola_open_field.sdf"
+WORLD_OPEN_DST="$PX4_DIR/Tools/simulation/gz/worlds/parabola_open_field.sdf"
 AIRFRAME_SRC="$ROOT/px4_assets/airframes/22000_gz_rc_cessna_dual_cam"
 AIRFRAME_DST="$PX4_DIR/ROMFS/px4fmu_common/init.d-posix/airframes/22000_gz_rc_cessna_dual_cam"
 CMAKE="$PX4_DIR/ROMFS/px4fmu_common/init.d-posix/airframes/CMakeLists.txt"
@@ -39,12 +45,22 @@ if [[ ! -d "$PX4_DIR/Tools/simulation/gz/worlds" ]]; then
   exit 1
 fi
 
-rm -rf "$MODEL_DST" "$TARGET_DST"
+rm -rf "$MODEL_DST" "$TARGET_DST" "$STRIKE_DST" "$PAYLOAD_DST"
 cp -r "$MODEL_SRC" "$MODEL_DST"
 cp -r "$TARGET_SRC" "$TARGET_DST"
+cp -r "$STRIKE_SRC" "$STRIKE_DST"
+cp -r "$PAYLOAD_SRC" "$PAYLOAD_DST"
 cp "$WORLD_SRC" "$WORLD_DST"
 cp "$WORLD_BAY_SRC" "$WORLD_BAY_DST"
+cp "$WORLD_OPEN_SRC" "$WORLD_OPEN_DST"
 cp "$AIRFRAME_SRC" "$AIRFRAME_DST"
+
+# PX4's build tree keeps a copy of the ROMFS airframes.  Update it as well so
+# an already-built SITL binary picks up the new default world without a rebuild.
+BUILD_AIRFRAME_DST="$PX4_DIR/build/px4_sitl_default/etc/init.d-posix/airframes/22000_gz_rc_cessna_dual_cam"
+if [[ -d "$(dirname "$BUILD_AIRFRAME_DST")" ]]; then
+  cp "$AIRFRAME_SRC" "$BUILD_AIRFRAME_DST"
+fi
 
 if ! grep -q "22000_gz_rc_cessna_dual_cam" "$CMAKE"; then
   if grep -q "Reserve for custom models" "$CMAKE"; then
@@ -63,10 +79,15 @@ fi
 echo "Installed:"
 echo "  $MODEL_DST"
 echo "  $TARGET_DST"
+echo "  $STRIKE_DST"
+echo "  $PAYLOAD_DST"
 echo "  $WORLD_DST"
 echo "  $WORLD_BAY_DST"
+echo "  $WORLD_OPEN_DST"
 echo "  $AIRFRAME_DST"
 echo "  CMake entry 22000_gz_rc_cessna_dual_cam"
 echo
-echo "Build/run:"
+echo "Run the autonomous strike demo (standalone Gazebo, no PX4 flight):"
+echo "  bash $ROOT/scripts/run_strike_demo.sh"
+echo "Legacy PX4-flown path:"
 echo "  cd $PX4_DIR && PX4_SYS_AUTOSTART=22000 PX4_GZ_WORLD=parabola_baylands make px4_sitl"

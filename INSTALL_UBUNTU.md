@@ -131,17 +131,17 @@ gst-inspect-1.0 udpsink
 
 ```bash
 cd /mnt/d/parabola/gazebo_sitl_ros2
-bash scripts/run_sitl.sh
+bash scripts/run_strike_demo.sh
 ```
 
 Gazebo 图形界面应通过 WSLg 打开；QGC 视频设置见 `QGC_VIDEO.md`。
 
-如果只想分步调试：
+自主打击演示不经过 PX4 飞控（standalone Gazebo + ROS 2 + 任务导演 + 模拟 MAVLink）。如果只想分步调试旧版 PX4 路径：
 
 ```bash
-# 终端 1
+# 终端 1（旧版 PX4 + Gazebo，默认 parabola_baylands）
 bash scripts/run_px4.sh
 
 # 终端 2
-bash scripts/run_ros2.sh
+WORLD=parabola_baylands bash scripts/run_ros2.sh
 ```

@@ -262,14 +262,52 @@ python3 ground/parabola_mode.py --method switch
 
 > **状态说明：实机尚未采购完成/未上机，未做台架和飞行验证。** 上述步骤依据 PX4、CUAV、Orange Pi 和 ROS 2 官方文档编写；首次实机操作必须按台架检查表逐项确认。
 
+### 12. 自主打击演示（开放场地，2026-12-16 验证）
+
+为满足“开放无障碍起飞、机腹载荷物理投放、落点误差 < 0.10 m、前/下 LiDAR 在 QGC 可见、发现目标后自动最优打击航线并 RTL”的要求，新增：
+
+- 世界：`px4_assets/worlds/parabola_open_field.sdf`（1200×1200 平坦草地、跑道、靶标 `(60,120)`、航站楼/塔台/村庄/树木/山丘；物理步长 `0.001 s`、`1000 Hz`）；
+- 飞机模型：`px4_assets/models/rc_cessna_strike`（合并双相机 + 前向 LiDAR + 下向 LiDAR + VelocityControl + PosePublisher），在世界中实例名 `rc_cessna_dual_cam_0`；
+- 载荷模型：`px4_assets/models/parabola_payload`（独立 1.2 kg 惰性训练弹，VelocityControl + PosePublisher，无碰撞体，挂载/投放由任务导演控制）；
+- 任务导演：`ground/parabola_mission.py`（起飞→粗略搜索→视觉锁定→Dubins 最优打击航线→最终进近→投放→自由落体→实际落点测量→RTL→Hold；同时发送模拟 MAVLink）；
+- standalone 启动：`px4_assets/gz_server.config` + `scripts/run_strike_demo.sh`（`scripts/run_sitl.sh` 现委托给它）。
+
+**LiDAR 修复与验证**：最初下向 LiDAR 旋转 180° 后射束仍接近水平，30 m 高度打不到地面；已改为：前向 LiDAR 水平 ±60°、垂直 -45°~+15°、0.4–100 m；下向 LiDAR 水平 360°、垂直 -89°~-35°、0.35–80 m（朝下锥形扫描）。`vision_video_node` 直接订阅 Gazebo 点云并绘制两个顶视图面板，30 m 高度实测下向点云 1920 点（完整地面圆环）、前向约 960 点；同时新增 `/parabola/composite` 话题便于截图验证。
+
+![目标锁定 + LiDAR 面板](docs/strike_target_detected.jpg)
+
+*1280×720 合成画面：下视相机目标检测（绿框/中心十字/ID 0）、FPV 画中画、前向 LiDAR 地面弧线、下向 LiDAR 地面圆环；目标检测帧同时显示 `ALT 29.5 m / GS 20.0 m/s`。*
+
+![巡航 + LiDAR](docs/strike_lidar_composite.jpg)
+
+**最近一次完整任务实测数据**（快照：`docs/demo/strike_telemetry.json`）：
+
+| 项目 | 实测值 |
+|---|---|
+| 视觉锁定样本数 | 17 帧（中值） |
+| 目标估计位置 | `(59.9924, 119.9901)` m，对真实 `(60,120)` 误差 **1.25 cm** |
+| 最优航线规划 | 最终航向 25°，RSL，Dubins 320.67 m + 最终段 120 m（总 440.67 m） |
+| 释放点 / 速度 | `(15.6729, 99.2712)` m，高度 29.345 m；`v=(18.1418, 8.4635)` m/s（由位姿历史差分得到） |
+| 理论落体时间 / 实测地面接触 | 2.4443 s / 2.4450 s |
+| 实际落点（仿真载荷位姿插值） | `(60.0169, 119.9586)` m |
+| **落点误差（对真实靶标）** | **4.48 cm（< 0.10 m）** |
+| 落点误差（对视觉估计） | 4.00 cm |
+| 载荷静止高度（RTL/Hold 期间） | 0.0493 m（保持在地面，不下沉穿地） |
+| 返航 | Dubins LSL 385.9 m，返回起点上空并进入 Hold |
+| 模拟 MAVLink | 在 UDP 14550 实测 1.5 s 收到 44–47 个 MAVLink 包（心跳/位置/姿态/状态） |
+
+随后用最终入口 `HEADLESS=1 bash scripts/run_strike_demo.sh` 做了一次完整的端到端复测（standalone Gazebo server + ROS 2 桥/视觉 + 任务导演）：目标锁定 9 帧误差 1.3 cm，使用 325.4 m RSL + 120 m 最终段，释放点 `(15.661, 99.267)`，实测落点 `(60.0079, 119.9556)`，**落点误差 4.51 cm**；RTL 完成并在起点上空 Hold，载荷静止姿态/位置与测得的实际落点一致（`z≈0.0493 m`），UDP 14550 收到 45 个 MAVLink 包。
+
+**注意**：同一板块的 PX4 固定翼飞行实测不稳定（自动起飞弹跳，后续出现失控/飞偏），因此新自主打击演示**不再由 PX4 飞控驱动**；`run_px4.sh` 保留为旧版路径并默认回到 `parabola_baylands`。模拟 MAVLink 上行已验证到达 14550 端口，但 QGC 界面中完整参数/模式显示以实际 QGC 连接为准。
+
 ## 已知限制 / 说明
 
+- 自主打击演示使用 standalone Gazebo + VelocityControl + Python 任务导演 + 模拟 MAVLink，不经过 PX4 飞控动力学；旧版 PX4 固定翼自动起飞/五边飞行仍不稳定，仅作保留路径。
 - PX4 SITL 自带的 `GstCameraSystem` 会自动把 FPV/下视推到 **5600/5601**；在 GUI 启动时本机遇到 `GstNvAutoGpuH264Enc ... rc-mode` 属性错误并 “Failed to link GStreamer elements”。这只影响 5600/5601 原始流；本包 5602 合成流不受影响。
-- QGC 截图时 `Comms Lost` 是因为 PX4 重启；QGC 重启/Connect 后恢复。
-- QGC 5.1.5 可能提示缺少 `FW_ARP_MODE`、`CBRK_AIRSPD_CHK`：PX4 浅克隆无 tag，`AUTOPILOT_VERSION=0.0.0`，QGC 使用了不匹配的参数元数据。点 OK 即可，不影响 RC 模式切换、任务上传和 5602 视频。
-- Gazebo GUI 窗口在 WSLg + 远程桌面环境下可能被其他窗口遮挡或最小化；任务栏/Alt+Tab 切回即可。即使窗口不可见，`/gui/screenshot` 仍能证明渲染正常。
-- 演示截图包使用**脚本化 SITL 姿态**锁定在下风边，以保证四路画面数据完全一致；PX4 固定翼自动起飞/五边自动飞行仍在调参，不能把截图当作已经完成真实自动起降的证据。
-- QGC 画面为“纯视频”模式截图，顶部 `Disconnected` 表示未接 MAVLink；连接 `udp:14550` 后才会同时显示飞行遥测。
+- QGC 5.1.5 可能提示缺少 `FW_ARP_MODE`、`CBRK_AIRSPD_CHK`：PX4 浅克隆无 tag，`AUTOPILOT_VERSION=0.0.0`，QGC 使用了不匹配的参数元数据。点 OK 即可，不影响模式切换、任务上传和 5602 视频。
+- 1 kHz 物理步长 + WSLg 软件渲染时，Gazebo 首次出图/状态就绪可能需要约 30–90 s；任务导演会等待 `/parabola/target/status` 就绪后再起飞。
+- 历史演示截图包（`docs/demo/DEMO.md` 中的 Baylands 图片）使用**脚本化 SITL 姿态**锁定在下风边，以保证当时四路画面数据一致；新的自主打击任务则是完整自动飞行/投放/RTL 流程。
+- 旧版 QGC 截图中的 `Comms Lost` / `Disconnected` 是当时未连接或 PX4 重启导致；新演示启动后任务导演会持续向 UDP 14550 发送模拟 MAVLink 遥测。
 
 ## 常用命令
 
@@ -279,7 +317,8 @@ cd /mnt/d/parabola/gazebo_sitl_ros2
 bash scripts/check_stack.sh
 bash scripts/install_px4_assets.sh
 bash scripts/build_ros2.sh
-bash scripts/run_sitl.sh
+bash scripts/run_strike_demo.sh      # 自主打击一条龙（run_sitl.sh 等价）
+HEADLESS=1 bash scripts/run_strike_demo.sh
 ```
 
 ```powershell
