@@ -7,7 +7,7 @@
 - 下视相机做 ArUco 目标识别（绿色框/ID/中心点），用图像时间戳 + 飞机位姿把像素投影成地面坐标；
 - 先按粗略搜索航线飞行，发现目标后自动规划 **Dubins 最优打击航线**；
 - 机腹挂载**独立物理载荷模型** `parabola_payload`，在计算好的投放点释放，继承飞机速度、受重力下落；
-- 记录**实际仿真落点**并计算脱靶量（实测约 **4–5 cm**，满足 `< 0.10 m` 要求）；
+- 记录**实际仿真落点**并计算脱靶量（最终参数下连续 5 次完整任务实测 **4.06–4.61 cm**，平均 **4.41 cm**，满足 `< 0.10 m` 要求）；
 - 落地后自动切换到 **RTL** 沿 Dubins 航线返航，回到起点上空进入 Hold；
 - 任务导演通过模拟 PX4 MAVLink 向 QGroundControl 推送心跳/位置/姿态/模式（起飞→任务→RTL→Hold）；
 - 下视识别画面 + FPV 画中画 + 两块 LiDAR 扫描面板合成为一路 H.264/RTP（UDP **5602**）显示在 QGC。
@@ -52,6 +52,8 @@ gazebo_sitl_ros2/
 ├─ docs/
 │  ├─ strike_target_detected.jpg  目标检测 + LiDAR 合成画面（本次验证）
 │  ├─ strike_lidar_composite.jpg  巡航段 LiDAR + FPV + 下视画面
+│  ├─ matlab_strike_monitor.png   新版 MATLAB 自主打击监视器（本次验证）
+│  ├─ MATLAB_MONITOR.md           MATLAB 监视器修改与精度核对详细说明
 │  ├─ demo/                       验证数据与历史 Baylands 演示截图包
 │  └─ hardware/                   实机采购/接线/刷机（CUAV V6X + RK3588）
 ├─ hardware/
@@ -71,6 +73,7 @@ gazebo_sitl_ros2/
 │  └─ allow_qgc_firewall.ps1      Windows 防火墙放行 UDP 5600-5602/14550
 ├─ ground/
 │  ├─ parabola_mission.py         自主打击任务导演（视觉锁定/航线规划/投放/落点/RTL/MAVLink）
+│  ├─ matlab/parabola_monitor.m   MATLAB 实时监视器（弹道/航线/精度/遥测面板）
 │  ├─ telemetry.json              任务实时遥测（运行后生成，已 gitignore）
 │  ├─ demo_director.py            旧版脚本化姿态/MAVLink 演示
 │  ├─ fly_mission.py              旧版 PX4 五边任务上传/监控
@@ -141,13 +144,13 @@ bash scripts/run_sitl.sh
 脚本会：
 
 1. 刷新 Gazebo 资产；
-2. 启动 standalone Gazebo（默认带 GUI；`HEADLESS=1` 只启动 server），使用 `parabola_open_field` 世界和 `px4_assets/gz_server.config`；
+2. 启动 standalone Gazebo（默认带 GUI；`HEADLESS=1` 只启动 server），使用 `parabola_open_field` 世界和 `px4_assets/gz_server.config`；GUI 模式下会自动调用 `/gui/follow` 让 3D 视角跟随飞机（也可在 Gazebo 窗口里手动拖动视角）；
 3. 启动 ROS 2 相机桥 + `vision_video_node`（ArUco 识别、LiDAR 顶视图、UDP 5602 合成推流）；
 4. 在前台启动 `ground/parabola_mission.py`，自动完成起飞→搜索→锁定→最优航线→投放→落点测量→RTL→Hold，同时向 UDP 14550 发送模拟 MAVLink。
 
 启动说明：
 
-- 1 kHz 物理步长 + 软件渲染下，第一批相机帧/状态话题可能需要约 30–90 s 才就绪；任务导演会自动等待 `/parabola/target/status` 就绪后再起飞，期间 QGC 视频可能短暂黑屏/等待，属正常启动过程。
+- 1 kHz 物理步长 + 软件渲染下，第一批相机帧/状态话题可能需要约 30–120 s 才就绪（WSLg GUI 同时渲染时更慢）；任务导演会自动等待 `/parabola/target/status` 就绪后再起飞，期间 QGC 视频可能短暂黑屏/等待，属正常启动过程。
 - Gazebo GUI 由 WSLg 显示；无显示环境自动退回 headless server。日志：`/tmp/parabola_gz.log`、`/tmp/parabola_ros2.log`。
 - 按 `Ctrl+C` 停止全部进程。
 - WSL 使用 NAT 时，用 `QGC_HOST=<Windows 主机 IP> bash scripts/run_strike_demo.sh`（视频和 MAVLink 都会发往该地址；推荐 `.wslconfig` 使用 `networkingMode=mirrored`）。
@@ -166,7 +169,9 @@ QGC 设置 Video 为 `UDP h.264 Video Stream / 0.0.0.0:5602`；MAVLink 自动连
 
 - 合成视频：下视相机识别靶标 + FPV 画中画 + 右侧 FRONT LIDAR / DOWN LIDAR 面板；
 - 模式变化：`Takeoff` → `Mission` → `RTL` → `Hold`；
-- 地面端遥测 JSON：`ground/telemetry.json` 实时更新（阶段、目标估计、投放点、落点、脱靶量等）。
+- 地面端遥测 JSON：`ground/telemetry.json` 实时更新（阶段、目标估计、投放点、落点、脱靶量等）；
+- QGC 地图保持干净：任务导演对 QGC 的 `MISSION_REQUEST_LIST` 返回空任务/空围栏/空集结点（0 项），因此 QGC **不会显示地理围栏或橙色任务航线边框**，只显示飞机位置和 5602 视频；
+- Gazebo 窗口显示完整 3D 场景，可与 QGC 并排摆放。本次现场演示已把 QGC 放左侧、Gazebo 放右侧并确认界面正常渲染。
 
 ## 自主打击任务流程
 
@@ -198,21 +203,24 @@ QGC 设置 Video 为 `UDP h.264 Video Stream / 0.0.0.0:5602`；MAVLink 自动连
 - **最优打击航线**：枚举最终航向 `0°..355°`（步长 5°），转弯半径 45 m，最终直线段 120 m，对每个候选计算最短 Dubins 路径（LSL/RSR/LSR/RSL/RLR/LRL）并检查山丘安全间距，选择总航程最短的 `STRIKE_ROUTE + FINAL`；
 - **投放触发**：`FINAL` 阶段根据实际飞机速度（由位姿历史差分得到，而不是指令值）和当前高度计算落地时间 `t_fall = sqrt(2*(h - r)/g)`，当预测落点沿最终航向到达目标时在 1 kHz 循环中触发释放，不对载荷位置做水平瞬移；
 - **载荷模型**：`parabola_payload` 是独立模型；挂载阶段由速度控制跟踪机腹挂点；释放后按 `v_release` + 重力抛物线运动；地面接触用实际仿真位姿插值检测，脱靶量分别对估计目标和真实目标 `(60,120)` 计算；
-- **模拟 MAVLink**：`udpout:<QGC_HOST>:14550` 发送 sysid=1 固定翼/PX4 心跳、`GLOBAL_POSITION_INT`、`ATTITUDE`、`VFR_HUD`、`SYS_STATUS`，并响应任务上传请求；PX4 自定义模式编码：Takeoff `(4<<16)|2`、Mission `(4<<16)|4`、RTL `(4<<16)|5`、Hold `(4<<16)|3`。
+- **模拟 MAVLink**：`udpout:<QGC_HOST>:14550` 发送 sysid=1 固定翼/PX4 心跳、`GLOBAL_POSITION_INT`、`ATTITUDE`、`VFR_HUD`、`SYS_STATUS`；对 QGC 的 `MISSION_REQUEST_LIST` 按请求的 `mission_type` 返回空列表（**mission=0、fence=0、rally=0**），从而关闭 QGC 里的地理围栏/任务边界显示；PX4 自定义模式编码：Takeoff `(4<<16)|2`、Mission `(4<<16)|4`、RTL `(4<<16)|5`、Hold `(4<<16)|3`。
 
-最近一次完整验证结果（详见 [VALIDATION.md](VALIDATION.md)）：
+最近一次完整验证结果（`docs/demo/strike_telemetry.json`，详见 [VALIDATION.md](VALIDATION.md)）：
 
 | 项目 | 数值 |
 |---|---|
 | 目标真实位置 | `(60.000, 120.000)` m |
-| 视觉估计位置（17 帧中值） | `(59.9924, 119.9901)` m（误差 **1.25 cm**） |
-| 规划结果 | 航向 **25°**，RSL，Dubins 320.7 m + 最终段 120 m |
-| 释放点 | `(15.673, 99.271)`，高度 29.35 m；速度 `(18.14, 8.46)` m/s |
-| 自由落体时间 | 2.444 s（实测地面接触 2.445 s） |
-| 实际落点 | `(60.0169, 119.9586)` m |
-| **落点误差（对真实靶标）** | **4.48 cm（< 0.10 m）** |
-| 返航 | Dubins LSL 385.9 m → 起点上空 Hold |
-| 载荷静止高度 | 约 0.049 m（保持在地面） |
+| 视觉估计位置（26 帧中值） | `(59.9915, 119.9933)` m（误差 **1.09 cm**） |
+| 规划结果 | 航向 **30°**，RSL，Dubins 319.9 m + 最终段 120 m = 439.9 m |
+| 释放点 / 高度 / 速度 | `(17.639, 95.487)`，29.35 m；`v=(17.33, 10.01)` m/s |
+| 自由落体时间 | 2.444 s（实测地面接触 2.444 s） |
+| 实际落点 | `(60.0139, 119.9619)` m |
+| **落点误差（对真实靶标）** | **4.06 cm（< 0.10 m）**；对视觉估计 3.86 cm |
+| 返航 | Dubins LSL 379.2 m → 起点上空 Hold |
+| 载荷静止高度 | 0.0493 m（保持在地面） |
+| LiDAR / 视频 | 前向 903 点最近 39.7 m；下向 1920 点最近 29.8 m；合成流约 31.7 fps |
+
+**重复精度核对**（最终参数：1 kHz 物理、120 m 最终段、横迹增益 1.4）：连续 5 次完整任务落点误差为 **4.39、4.61、4.48、4.51、4.06 cm**，平均 **4.41 cm**、最大 **4.61 cm**，全部优于 10 cm 指标；此前刚切到 1 kHz 但未加长最终段/提高增益时的首次验证为 7.31 cm，早期 250 Hz 版本为 16.95 cm，对比也说明了改动的效果。
 
 ## 画面布局与 LiDAR
 
@@ -231,6 +239,33 @@ LiDAR 点云同时发布在 ROS 2 话题：
 - `/parabola/target/status`（JSON：检测像素、`image_stamp`、LiDAR 点数/最近距离、FPS）。
 
 > 说明：本包不改动 Gazebo 自带 LiDAR 驱动；`vision_video_node` 直接通过 `gz.transport13` 订阅 Gazebo `PointCloudPacked` 点云话题 `/parabola/front_lidar/points/points` 与 `/parabola/down_lidar/points/points`，自行绘制顶视图面板，因此不依赖 ROS `ros_gz_bridge` 对点云消息的支持。
+
+## MATLAB 监视器修改与精度核对
+
+本仓库中的 MATLAB 文件是 `ground/matlab/parabola_monitor.m`。它不参与飞行控制，而是作为**地面端实时监视与独立核对工具**：
+
+- 数据源：`ground/parabola_mission.py` 以约 10 Hz 原子写入 `ground/telemetry.json`；MATLAB 定时器以 5 Hz 读取并刷新 UI；
+- 旧版监视器只读取 `aircraft` / `target` / `ballistic` 三组字段，只看“当前预测抛物线”，无法显示自主打击任务的锁定误差、最优航线、释放点和**实际落点**；
+- 本次重写了监视器为四个面板（启动时先同步画一帧，之后由 `parabolaTimer` 刷新）：
+  1. **侧视图**：未投放时按当前高度/地速/`t_fall` 画实时预测抛物线；落地后切换为按 `mission.release_*` + `impact_*` + `release_alt_m` 绘制的**实测投放→落点抛物线**；
+  2. **任务俯瞰图**：横轴 East / 纵轴 North，画 `mission.planned_route`（Dubins 最优航线）、IP→释放点→目标虚线、飞机、释放点、目标估计、真实靶标、实测落点；
+  3. **精度靶心图**：以真实靶标 `(60,120)` 为原点，坐标单位 **cm**；画 10 cm 指标虚线圆、目标估计、实测落点及脱靶向量，并直接显示 `miss_true` / `miss_est` 与 PASS/FAIL；
+  4. **遥测文本**：阶段/模式、目标估计及误差、规划航向/模式/总长、释放位置/速度/高度、理论/实测落体时间、落点、脱靶量、载荷高度、LiDAR 点数/最近距离、视频 FPS。
+- 为支持 MATLAB 以及外部地面站，`parabola_mission.py` 的 JSON 新增了 `planned_ip_north_m/east_m`、`planned_release_north_m/east_m`、`release_alt_m` 字段；
+- 精度定义：`target_est_error = ||target_est - (60,120)||`；`miss_true = ||impact_measured - (60,120)||`；`miss_est = ||impact_measured - target_est||`。其中 `impact_measured` 来自 Gazebo 中**实际载荷模型**的地面接触位姿插值（`z=0.05 m` 地面接触面），不是把落点直接写成目标；
+- 运行方式：
+
+  ```matlab
+  cd('D:/parabola/gazebo_sitl_ros2/ground/matlab');
+  parabola_monitor
+  % 停止：stop(parabolaTimer); clear parabolaTimer; close all
+  ```
+
+- 已在 MATLAB R2026b 中用最新遥测快照做 `-batch` 启停与渲染测试（无报错），效果见下图；更详细的字段表、公式、面板逻辑和与 `D:\parabola\matlab` 独立弹道求解器的关系见 [docs/MATLAB_MONITOR.md](docs/MATLAB_MONITOR.md)。
+
+![MATLAB 自主打击监视器](docs/matlab_strike_monitor.png)
+
+*MATLAB 实时监视器：左上实测投放→落点抛物线；右上 Dubins 航线/释放/落点；左下以真实靶标为原点的厘米级精度靶心图（本次落点 4.06 cm，位于 10 cm 指标圆内）；右下任务遥测。*
 
 ## 旧版 PX4 固定翼路径（保留）
 
@@ -279,10 +314,11 @@ WORLD=parabola_baylands bash scripts/run_ros2.sh
 
 - 本次自主打击演示使用 **standalone Gazebo + 速度控制 + Python 任务导演 + 模拟 MAVLink**；不经过 PX4 飞控动力学。PX4 固定翼 SITL 的自动起飞/长航时飞行在本机实测不稳定，因此旧版 PX4 路径仅作保留。
 - 模拟载荷是独立动力学模型由任务导演通过 `VelocityControl` 按重力抛物线驱动（非 Gazebo DetachableJoint 约束分离）；落点误差是实际仿真载荷位姿与真实靶标的距离，不是把载荷直接摆到目标上。
-- 本包没有把 Gazebo 图像送回 MATLAB；目标坐标/弹道/航线由 ROS 2 地面端/任务导演求解，`ground/telemetry.json` 可供 MATLAB 或其它监控读取。
+- 本包没有把 Gazebo 图像送回 MATLAB；目标坐标/弹道/航线由任务导演求解，`ground/telemetry.json` 供 MATLAB 监视器（`ground/matlab/parabola_monitor.m`）或其它地面端读取并显示，不是 MATLAB 参与实时飞控。
+- 模拟 MAVLink 对 QGC 返回空任务/空围栏/空集结点列表，因此 QGC 中不显示地理围栏和任务航线边框；如需在 QGC 中显示航线，可修改 `ground/parabola_mission.py` 的 `MISSION_REQUEST_LIST` 处理分支。
 - 实机 CUAV V6X v2 + Orange Pi 5 Plus 仍在采购/装配阶段，**尚未上机飞行验证**；`docs/hardware/` 是刷机与接线手册，不是飞行安全认证。
 - 当前 `vision_video_node.py` 读取 Gazebo 话题；实机需要改成 V4L2/ROS 2 图像源，这是后续软件适配项。
-- 1 kHz 物理步长 + WSLg 软件渲染时，Gazebo 初次出图/状态就绪可能需要约 30–90 s，整体仿真实时因子约 0.85–0.9；这是为 `< 10 cm` 投放精度付出的启动/性能代价。
+- 1 kHz 物理步长 + WSLg 软件渲染时，Gazebo 初次出图/状态就绪可能需要约 30–120 s（GUI 渲染更慢），整体仿真实时因子约 0.85–0.9；这是为 `< 10 cm` 投放精度付出的启动/性能代价。
 - QGC 5.1.5 可能弹出“固件缺少参数 `FW_ARP_MODE`、`CBRK_AIRSPD_CHK`”的提示（旧版 PX4 路径）；本演示的模拟 MAVLink 不一定上报完整参数/FW 版本，QGC 若提示参数差异，不影响视频和基本遥测显示。
 - 若 QGC 在某些 Windows/远程桌面环境启用视频时崩溃，优先更新显卡驱动，或使用安装程序的 GPU Compatibility / Safe Mode；也可以先在界面里保持 Video=Disabled 启动，再设置 5602。
 - PX4 自带的 `GstCameraSystem` 在部分机器上会尝试 `GstNvAutoGpuH264Enc` 并失败（`rc-mode` 属性不存在），只影响 5600/5601 原始流，不影响本包 5602 合成流。

@@ -662,16 +662,14 @@ class ParabolaMission(RosNode):
                     break
                 kind = msg.get_type()
                 if kind == "MISSION_REQUEST_LIST":
-                    self.mav.mav.mission_count_send(1, 1, len(self.mission_items), 0)
+                    # Report an empty mission / geofence / rally list for every
+                    # MAV_MISSION_TYPE.  This keeps QGC's map free of the orange
+                    # mission-route and GeoFence overlays during the live demo.
+                    mtype = int(getattr(msg, "mission_type", 0))
+                    self.mav.mav.mission_count_send(1, 1, 0, mtype)
                 elif kind in ("MISSION_REQUEST", "MISSION_REQUEST_INT"):
-                    seq = int(msg.seq)
-                    if 0 <= seq < len(self.mission_items):
-                        it = self.mission_items[seq]
-                        self.mav.mav.mission_item_int_send(
-                            1, 1, seq, it["frame"], it["command"], it["current"],
-                            it["autocontinue"], it["p1"], it["p2"], it["p3"], it["p4"],
-                            it["lat"], it["lon"], it["alt"], 0,
-                        )
+                    # No items stored on the simulated vehicle (count is 0).
+                    pass
         except Exception:
             pass
         if now - self.last_heartbeat > 0.5:
@@ -755,6 +753,10 @@ class ParabolaMission(RosNode):
             "planned_mode": None if self.strike_plan is None else self.strike_plan["mode"],
             "planned_heading_deg": None if self.strike_plan is None else self.strike_plan["deg"],
             "planned_length_m": None if self.strike_plan is None else self.strike_plan["length"] + FINAL_LENGTH,
+            "planned_ip_north_m": None if self.strike_plan is None else self.strike_plan["ip"][0],
+            "planned_ip_east_m": None if self.strike_plan is None else self.strike_plan["ip"][1],
+            "planned_release_north_m": None if self.strike_plan is None else self.strike_plan["rpt"][0],
+            "planned_release_east_m": None if self.strike_plan is None else self.strike_plan["rpt"][1],
             "final_cross_track_m": self.final_cross_track,
             "planned_route": [] if self.strike_plan is None else [
                 [round(self.strike_plan["xs"][i], 2), round(self.strike_plan["ys"][i], 2)]
@@ -762,6 +764,7 @@ class ParabolaMission(RosNode):
             ],
             "release_north_m": None if self.release_pos is None else self.release_pos[0],
             "release_east_m": None if self.release_pos is None else self.release_pos[1],
+            "release_alt_m": None if self.release_pos is None else self.release_pos[2],
             "release_vel_north_mps": None if self.release_vel is None else self.release_vel[0],
             "release_vel_east_mps": None if self.release_vel is None else self.release_vel[1],
             "release_snap_m": self.release_snap,

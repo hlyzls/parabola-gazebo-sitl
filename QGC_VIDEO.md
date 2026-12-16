@@ -10,7 +10,7 @@ QGC 的 Fly 视图可以同时看到：
 - 右侧上下两个 LiDAR 顶视图面板（FRONT LIDAR / DOWN LIDAR，含距离环与点云）；
 - 顶部标题、底部目标状态/FPS/端口。
 
-自主打击演示中，`ground/parabola_mission.py` 还会通过 UDP **14550** 向 QGC 发送模拟 PX4 MAVLink 心跳/位置/姿态/模式（起飞、任务、投放后 RTL、返航完成 Hold）；QGC 的 MAVLink 自动连接即可看到飞行状态。
+自主打击演示中，`ground/parabola_mission.py` 还会通过 UDP **14550** 向 QGC 发送模拟 PX4 MAVLink 心跳/位置/姿态/模式（起飞、任务、投放后 RTL、返航完成 Hold）；QGC 的 MAVLink 自动连接即可看到飞行状态。任务导演对 QGC 的任务/围栏/集结点查询返回空列表（0 项），所以 QGC 地图不会叠加地理围栏或橙色任务航线，只显示飞机与视频。
 
 ## 1. QGC 设置
 

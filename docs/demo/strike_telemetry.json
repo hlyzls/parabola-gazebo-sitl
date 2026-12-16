@@ -1,176 +1,181 @@
 {
-  "stamp": 1797423511.0459075,
-  "sim_time": 380.343,
-  "aircraft": {
-    "north_m": -16.012796364785,
-    "east_m": 7.238267327192094,
-    "alt_m": 29.99453917264344,
-    "speed_mps": 0.0,
-    "yaw_rad": -0.4999228353597561,
-    "heading_deg": 331.3565314516725,
-    "airborne": true
-  },
-  "target": {
-    "detected": false,
-    "known_north_m": 60.0,
-    "known_east_m": 120.0,
-    "projected_north_m": 59.992387313155824,
-    "projected_east_m": 119.99010941244553,
-    "range_m": 135.98225245977108,
-    "bearing_deg": 55.94832193925621,
-    "pixel_u": null,
-    "pixel_v": null,
-    "pixel_size_px": null
-  },
-  "ballistic": {
-    "g": 9.80665,
-    "t_fall_s": 2.465944549898478,
-    "reach_m": 0.0,
-    "impact_north_m": -16.14957336589759,
-    "impact_east_m": 7.324343502909357,
-    "miss_m": 135.98225245977108,
-    "release_north_m": 59.992387313155824,
-    "release_east_m": 119.99010941244553,
-    "release_ahead_m": 12.816457766384893
-  },
-  "mission": {
-    "phase": "COMPLETE",
-    "mode": "Hold",
-    "target_est_north_m": 59.992387313155824,
-    "target_est_east_m": 119.99010941244553,
-    "target_est_error_m": 0.012481054569228071,
-    "acquire_samples": 17,
-    "planned_mode": "RSL",
-    "planned_heading_deg": 25,
-    "planned_length_m": 440.6691600566727,
-    "final_cross_track_m": -0.047517129095631105,
-    "planned_route": [
-      [
-        46.59,
-        120.82
-      ],
-      [
-        32.37,
-        121.64
-      ],
-      [
-        16.43,
-        123.04
-      ],
-      [
-        0.49,
-        124.45
-      ],
-      [
-        -15.44,
-        125.85
-      ],
-      [
-        -31.38,
-        127.25
-      ],
-      [
-        -47.32,
-        128.65
-      ],
-      [
-        -63.26,
-        130.06
-      ],
-      [
-        -79.2,
-        131.46
-      ],
-      [
-        -95.14,
-        132.86
-      ],
-      [
-        -110.53,
-        134.17
-      ],
-      [
-        -126.31,
-        132.04
-      ],
-      [
-        -140.35,
-        124.55
-      ],
-      [
-        -150.91,
-        112.64
-      ],
-      [
-        -156.66,
-        97.8
-      ],
-      [
-        -156.88,
-        81.88
-      ],
-      [
-        -151.55,
-        66.89
-      ],
-      [
-        -141.34,
-        54.68
-      ],
-      [
-        -127.51,
-        46.8
-      ],
-      [
-        -111.81,
-        44.22
-      ],
-      [
-        -96.18,
-        47.27
-      ]
-    ],
-    "release_north_m": 15.67290384230784,
-    "release_east_m": 99.27116551349863,
-    "release_vel_north_mps": 18.141816200125053,
-    "release_vel_east_mps": 8.463531386776951,
-    "release_snap_m": 0.0,
-    "release_track_err_m": 0.04727658207909424,
-    "release_track_err_xyz_m": [
-      -0.0026814492921172217,
-      0.0022291742492797084,
-      0.04714780827293552
-    ],
-    "release_payload_north_m": 15.670222393015722,
-    "release_payload_east_m": 99.27339468774791,
-    "release_payload_alt_m": 29.39235160829204,
-    "fall_time_s": 2.444291074212402,
-    "actual_fall_time_s": 2.444999999999993,
-    "impact_north_m": 60.01692790686799,
-    "impact_east_m": 119.95856722379766,
-    "impact_z_raw_m": 0.05,
-    "miss_est_m": 0.03996436418165396,
-    "miss_true_m": 0.04475744602593778,
-    "impact_sim_time": 271.118,
-    "payload": {
-      "north_m": 60.01692790686799,
-      "east_m": 119.95856722379763,
-      "alt_m": 0.0493450722359125,
-      "released": true,
-      "impact_north_m": 60.01692790686799,
-      "impact_east_m": 119.95856722379766,
-      "miss_m": 0.03996436418165396,
-      "miss_true_m": 0.04475744602593778
-    }
-  },
-  "lidar": {
-    "front_min_m": 39.68621063232422,
-    "down_min_m": 29.826318740844727,
-    "front_points": 903,
-    "down_points": 1920
-  },
-  "video": {
-    "qgc_port": 5602,
-    "fps": 30.267265326770186
-  }
+    "stamp":  1797426199.7825527,
+    "sim_time":  293.361,
+    "aircraft":  {
+                     "north_m":  -16.13036265609559,
+                     "east_m":  7.275588798257351,
+                     "alt_m":  29.9945393721805,
+                     "speed_mps":  0.0,
+                     "yaw_rad":  -0.5011510367674153,
+                     "heading_deg":  331.28616069462157,
+                     "airborne":  true
+                 },
+    "target":  {
+                   "detected":  false,
+                   "known_north_m":  60.0,
+                   "known_east_m":  120.0,
+                   "projected_north_m":  59.9914785831588,
+                   "projected_east_m":  119.99325375218766,
+                   "range_m":  136.01915995724036,
+                   "bearing_deg":  55.89956342011861,
+                   "pixel_u":  null,
+                   "pixel_v":  null,
+                   "pixel_size_px":  null
+               },
+    "ballistic":  {
+                      "g":  9.80665,
+                      "t_fall_s":  2.4659422293283773,
+                      "reach_m":  0.0,
+                      "impact_north_m":  -16.267024723333634,
+                      "impact_east_m":  7.361763710871821,
+                      "miss_m":  136.01915995724036,
+                      "release_north_m":  59.9914785831588,
+                      "release_east_m":  119.99325375218766,
+                      "release_ahead_m":  12.768856749722417
+                  },
+    "mission":  {
+                    "phase":  "COMPLETE",
+                    "mode":  "Hold",
+                    "target_est_north_m":  59.9914785831588,
+                    "target_est_east_m":  119.99325375218766,
+                    "target_est_error_m":  0.010868597173831441,
+                    "acquire_samples":  26,
+                    "planned_mode":  "RSL",
+                    "planned_heading_deg":  30,
+                    "planned_length_m":  439.9317245120883,
+                    "final_cross_track_m":  -0.04696994386226194,
+                    "planned_route":  [
+                                          [
+                                              45.85,
+                                              120.69
+                                          ],
+                                          [
+                                              31.6,
+                                              120.51
+                                          ],
+                                          [
+                                              15.6,
+                                              120.38
+                                          ],
+                                          [
+                                              -0.39,
+                                              120.24
+                                          ],
+                                          [
+                                              -16.39,
+                                              120.1
+                                          ],
+                                          [
+                                              -32.39,
+                                              119.96
+                                          ],
+                                          [
+                                              -48.39,
+                                              119.83
+                                          ],
+                                          [
+                                              -64.39,
+                                              119.69
+                                          ],
+                                          [
+                                              -80.39,
+                                              119.55
+                                          ],
+                                          [
+                                              -96.39,
+                                              119.41
+                                          ],
+                                          [
+                                              -111.53,
+                                              119.24
+                                          ],
+                                          [
+                                              -127.02,
+                                              115.6
+                                          ],
+                                          [
+                                              -140.28,
+                                              106.79
+                                          ],
+                                          [
+                                              -149.64,
+                                              93.92
+                                          ],
+                                          [
+                                              -153.94,
+                                              78.6
+                                          ],
+                                          [
+                                              -152.63,
+                                              62.73
+                                          ],
+                                          [
+                                              -145.89,
+                                              48.32
+                                          ],
+                                          [
+                                              -134.54,
+                                              37.16
+                                          ],
+                                          [
+                                              -120.02,
+                                              30.64
+                                          ],
+                                          [
+                                              -104.14,
+                                              29.58
+                                          ],
+                                          [
+                                              -88.89,
+                                              34.12
+                                          ]
+                                      ],
+                    "release_north_m":  17.639324463573274,
+                    "release_east_m":  95.48698995101904,
+                    "release_vel_north_mps":  17.334687912937774,
+                    "release_vel_east_mps":  10.012241482954954,
+                    "release_snap_m":  0.0,
+                    "release_track_err_m":  0.04689734126311605,
+                    "release_track_err_xyz_m":  [
+                                                    -0.003359740235612918,
+                                                    0.00165385895653003,
+                                                    0.04674759366695014
+                                                ],
+                    "release_payload_north_m":  17.63596472333766,
+                    "release_payload_east_m":  95.48864380997557,
+                    "release_payload_alt_m":  29.39631213720361,
+                    "fall_time_s":  2.444472990165266,
+                    "actual_fall_time_s":  2.4439999999999884,
+                    "impact_north_m":  60.013865795517304,
+                    "impact_east_m":  119.96185460827247,
+                    "impact_z_raw_m":  0.05,
+                    "miss_est_m":  0.03856285149973885,
+                    "miss_true_m":  0.040587328014714735,
+                    "impact_sim_time":  157.13,
+                    "payload":  {
+                                    "north_m":  60.0138657955173,
+                                    "east_m":  119.96185460827247,
+                                    "alt_m":  0.049345422806708956,
+                                    "released":  true,
+                                    "impact_north_m":  60.013865795517304,
+                                    "impact_east_m":  119.96185460827247,
+                                    "miss_m":  0.03856285149973885,
+                                    "miss_true_m":  0.040587328014714735
+                                },
+                    "release_alt_m":  29.35,
+                    "planned_ip_north_m":  -86.6,
+                    "planned_ip_east_m":  35.3,
+                    "planned_release_north_m":  17.3,
+                    "planned_release_east_m":  95.3
+                },
+    "lidar":  {
+                  "front_min_m":  39.728126525878906,
+                  "down_min_m":  29.829307556152344,
+                  "front_points":  903,
+                  "down_points":  1920
+              },
+    "video":  {
+                  "qgc_port":  5602,
+                  "fps":  31.70309682201664
+              }
 }

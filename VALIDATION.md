@@ -280,32 +280,53 @@ python3 ground/parabola_mode.py --method switch
 
 ![巡航 + LiDAR](docs/strike_lidar_composite.jpg)
 
-**最近一次完整任务实测数据**（快照：`docs/demo/strike_telemetry.json`）：
+**最近一次完整任务实测数据**（最终参数；快照：`docs/demo/strike_telemetry.json`）：
 
 | 项目 | 实测值 |
 |---|---|
-| 视觉锁定样本数 | 17 帧（中值） |
-| 目标估计位置 | `(59.9924, 119.9901)` m，对真实 `(60,120)` 误差 **1.25 cm** |
-| 最优航线规划 | 最终航向 25°，RSL，Dubins 320.67 m + 最终段 120 m（总 440.67 m） |
-| 释放点 / 速度 | `(15.6729, 99.2712)` m，高度 29.345 m；`v=(18.1418, 8.4635)` m/s（由位姿历史差分得到） |
-| 理论落体时间 / 实测地面接触 | 2.4443 s / 2.4450 s |
-| 实际落点（仿真载荷位姿插值） | `(60.0169, 119.9586)` m |
-| **落点误差（对真实靶标）** | **4.48 cm（< 0.10 m）** |
-| 落点误差（对视觉估计） | 4.00 cm |
+| 视觉锁定样本数 | 26 帧（中值） |
+| 目标估计位置 | `(N 59.9915, E 119.9933)` m，对真实 `(60,120)` 误差 **1.09 cm** |
+| 最优航线规划 | 最终航向 30°，RSL，Dubins 319.9 m + 最终段 120 m（总 439.9 m）；IP `(-86.6, 35.3)` |
+| 释放点 / 速度 | `(N 17.639, E 95.486)` m，高度 29.35 m；`v=(17.33, 10.01)` m/s（由位姿历史差分得到） |
+| 理论落体时间 / 实测地面接触 | 2.444 s / 2.444 s |
+| 实际落点（仿真载荷位姿插值，地面接触 `z=0.05 m`） | `(N 60.0139, E 119.9619)` m |
+| **落点误差（对真实靶标）** | **4.06 cm（< 0.10 m）** |
+| 落点误差（对视觉估计） | 3.86 cm |
 | 载荷静止高度（RTL/Hold 期间） | 0.0493 m（保持在地面，不下沉穿地） |
-| 返航 | Dubins LSL 385.9 m，返回起点上空并进入 Hold |
+| 返航 | Dubins LSL 379.2 m，返回起点上空并进入 Hold |
+| LiDAR / 视频 | 前向 903 点最近 39.7 m；下向 1920 点最近 29.8 m；合成流约 31.7 fps |
 | 模拟 MAVLink | 在 UDP 14550 实测 1.5 s 收到 44–47 个 MAVLink 包（心跳/位置/姿态/状态） |
 
-随后用最终入口 `HEADLESS=1 bash scripts/run_strike_demo.sh` 做了一次完整的端到端复测（standalone Gazebo server + ROS 2 桥/视觉 + 任务导演）：目标锁定 9 帧误差 1.3 cm，使用 325.4 m RSL + 120 m 最终段，释放点 `(15.661, 99.267)`，实测落点 `(60.0079, 119.9556)`，**落点误差 4.51 cm**；RTL 完成并在起点上空 Hold，载荷静止姿态/位置与测得的实际落点一致（`z≈0.0493 m`），UDP 14550 收到 45 个 MAVLink 包。
+**最终参数下的重复精度**（1 kHz 物理、120 m 最终段、横迹增益 1.4）：
 
-**注意**：同一板块的 PX4 固定翼飞行实测不稳定（自动起飞弹跳，后续出现失控/飞偏），因此新自主打击演示**不再由 PX4 飞控驱动**；`run_px4.sh` 保留为旧版路径并默认回到 `parabola_baylands`。模拟 MAVLink 上行已验证到达 14550 端口，但 QGC 界面中完整参数/模式显示以实际 QGC 连接为准。
+| 次数 | miss_true |
+|---|---:|
+| 1 | 4.39 cm |
+| 2 | 4.61 cm |
+| 3 | 4.48 cm |
+| 4 | 4.51 cm |
+| 5（最新，QGC 关闭围栏/航线显示 + Gazebo GUI） | 4.06 cm |
+| 平均 / 最大 | **4.41 cm / 4.61 cm** |
+
+对比：早期 250 Hz 版本为 16.95 cm；刚切到 1 kHz 但最终段仍为 100 m 时为 7.31 cm；加长最终段并提高横迹增益后稳定在 4–5 cm。
+
+**QGC 地理围栏/任务边框与 Gazebo 画面（本次现场验证）**：
+
+- 任务导演的模拟 MAVLink 对所有 `MISSION_REQUEST_LIST` 按 `mission_type` 返回 0 项（mission/fence/rally 均为空），QGC 重连后地图上的橙色任务路线/地理围栏区域消失，只保留飞机位置与视频；
+- `run_strike_demo.sh` 默认启动 Gazebo GUI（`gz sim -r`），实时画面显示完整开放场地；GUI 模式下还会自动调用 `/gui/follow` 让视角跟随飞机；
+- 现场把 QGC 窗口放左侧、Gazebo 窗口放右侧，两者同时显示；Gazebo `/gui/screenshot` 验证场景与飞机模型渲染正常，QGC 5602 合成流正常出图。
+
+**MATLAB 监视器验证**：重写 `ground/matlab/parabola_monitor.m`（四面板：实测投放剖面、任务俯瞰/Dubins 航线、目标为中心的厘米级精度靶心图 + 10 cm 指标圆、遥测文本）；任务导演 JSON 新增 `planned_ip_north_m/east_m`、`planned_release_north_m/east_m`、`release_alt_m`。用最新遥测快照在 MATLAB R2026b 做 `-batch` 启停与渲染测试通过，导出截图 `docs/matlab_strike_monitor.png`，详细说明见 `docs/MATLAB_MONITOR.md`。
+
+**注意**：同一板块的 PX4 固定翼飞行实测不稳定（自动起飞弹跳，后续出现失控/飞偏），因此新自主打击演示**不再由 PX4 飞控驱动**；`run_px4.sh` 保留为旧版路径并默认回到 `parabola_baylands`。模拟 MAVLink 上行已验证到达 14550 端口，QGC 视频/地图已在本机 QGroundControl 5.1.5 实际运行；飞行模式显示以 QGC 版本为准。
 
 ## 已知限制 / 说明
 
 - 自主打击演示使用 standalone Gazebo + VelocityControl + Python 任务导演 + 模拟 MAVLink，不经过 PX4 飞控动力学；旧版 PX4 固定翼自动起飞/五边飞行仍不稳定，仅作保留路径。
 - PX4 SITL 自带的 `GstCameraSystem` 会自动把 FPV/下视推到 **5600/5601**；在 GUI 启动时本机遇到 `GstNvAutoGpuH264Enc ... rc-mode` 属性错误并 “Failed to link GStreamer elements”。这只影响 5600/5601 原始流；本包 5602 合成流不受影响。
 - QGC 5.1.5 可能提示缺少 `FW_ARP_MODE`、`CBRK_AIRSPD_CHK`：PX4 浅克隆无 tag，`AUTOPILOT_VERSION=0.0.0`，QGC 使用了不匹配的参数元数据。点 OK 即可，不影响模式切换、任务上传和 5602 视频。
-- 1 kHz 物理步长 + WSLg 软件渲染时，Gazebo 首次出图/状态就绪可能需要约 30–90 s；任务导演会等待 `/parabola/target/status` 就绪后再起飞。
+- 1 kHz 物理步长 + WSLg 软件渲染时，Gazebo 首次出图/状态就绪可能需要约 30–120 s（同时开 Gazebo GUI 更慢）；任务导演会等待 `/parabola/target/status` 就绪后再起飞。
+- QGC 里不显示地理围栏/任务边框是任务导演的模拟 MAVLink 主动返回空列表的结果；如果以后要恢复显示，可修改 `ground/parabola_mission.py` 的 `MISSION_REQUEST_LIST` 分支。
 - 历史演示截图包（`docs/demo/DEMO.md` 中的 Baylands 图片）使用**脚本化 SITL 姿态**锁定在下风边，以保证当时四路画面数据一致；新的自主打击任务则是完整自动飞行/投放/RTL 流程。
 - 旧版 QGC 截图中的 `Comms Lost` / `Disconnected` 是当时未连接或 PX4 重启导致；新演示启动后任务导演会持续向 UDP 14550 发送模拟 MAVLink 遥测。
 
@@ -317,8 +338,11 @@ cd /mnt/d/parabola/gazebo_sitl_ros2
 bash scripts/check_stack.sh
 bash scripts/install_px4_assets.sh
 bash scripts/build_ros2.sh
-bash scripts/run_strike_demo.sh      # 自主打击一条龙（run_sitl.sh 等价）
+bash scripts/run_strike_demo.sh      # 自主打击一条龙（默认带 Gazebo GUI；run_sitl.sh 等价）
 HEADLESS=1 bash scripts/run_strike_demo.sh
+
+# 另开终端运行 MATLAB 监视器（MATLAB 命令窗口）：
+# cd('D:/parabola/gazebo_sitl_ros2/ground/matlab'); parabola_monitor
 ```
 
 ```powershell

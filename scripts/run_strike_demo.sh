@@ -85,6 +85,17 @@ fi
 env -u GZ_CONFIG_PATH /usr/bin/gz sim "${GZ_ARGS[@]}" "$WORLD_FILE" >/tmp/parabola_gz.log 2>&1 &
 GZ_PID=$!
 
+# With the Gazebo GUI enabled, ask the 3D view to follow the aircraft once the
+# GUI transport is up (harmless if the service is not available/headless).
+if [[ "${HEADLESS:-0}" != "1" && -n "${DISPLAY:-}" ]]; then
+  (
+    sleep 5
+    env -u GZ_CONFIG_PATH /usr/bin/gz service -s /gui/follow \
+      --reqtype gz.msgs.StringMsg --reptype gz.msgs.Boolean \
+      --timeout 4000 --req "data: \"${MODEL}\"" >/dev/null 2>&1 || true
+  ) &
+fi
+
 CAM_FOUND=0
 for _ in $(seq 1 60); do
   if ! kill -0 "$GZ_PID" 2>/dev/null; then

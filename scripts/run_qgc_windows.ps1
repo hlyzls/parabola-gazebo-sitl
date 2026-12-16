@@ -14,7 +14,7 @@ if (-not $candidates) {
     exit 1
 }
 
-$exe = $candidates[0]
+$exe = @($candidates)[0]
 # Use QGC's default renderer; forcing QSG_RHI_BACKEND=opengl caused video
 # initialization failures on some Windows machines in this project.
 Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe)
