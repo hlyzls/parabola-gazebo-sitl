@@ -280,21 +280,21 @@ python3 ground/parabola_mode.py --method switch
 
 ![巡航 + LiDAR](docs/strike_lidar_composite.jpg)
 
-**最近一次完整任务实测数据**（最终参数；快照：`docs/demo/strike_telemetry.json`）：
+**最近一次完整任务实测数据**（改进后复测：目标锁定鲁棒化 + RTL 终端进近；快照：`docs/demo/strike_telemetry.json`）：
 
 | 项目 | 实测值 |
 |---|---|
-| 视觉锁定样本数 | 26 帧（中值） |
-| 目标估计位置 | `(N 59.9915, E 119.9933)` m，对真实 `(60,120)` 误差 **1.09 cm** |
-| 最优航线规划 | 最终航向 30°，RSL，Dubins 319.9 m + 最终段 120 m（总 439.9 m）；IP `(-86.6, 35.3)` |
-| 释放点 / 速度 | `(N 17.639, E 95.486)` m，高度 29.35 m；`v=(17.33, 10.01)` m/s（由位姿历史差分得到） |
-| 理论落体时间 / 实测地面接触 | 2.444 s / 2.444 s |
-| 实际落点（仿真载荷位姿插值，地面接触 `z=0.05 m`） | `(N 60.0139, E 119.9619)` m |
-| **落点误差（对真实靶标）** | **4.06 cm（< 0.10 m）** |
-| 落点误差（对视觉估计） | 3.86 cm |
+| 视觉锁定样本数 | 24/24 帧（中值），样本散布 **0.30 cm** |
+| 目标估计位置 | `(N 59.9906, E 119.9917)` m，对真实 `(60,120)` 误差 **1.26 cm** |
+| 最优航线规划 | 最终航向 25°，RSL，Dubins 322.8 m + 最终段 120 m（总 442.8 m）；IP `(-93.47, 48.43)` |
+| 释放点 / 速度 | `(N 15.663, E 99.270)` m，高度 29.35 m；`v=(18.14, 8.46)` m/s（由位姿历史差分得到） |
+| 理论落体时间 / 实测地面接触 | 2.444 s / 2.445 s |
+| 实际落点（仿真载荷位姿插值，地面接触 `z=0.05 m`） | `(N 60.0102, E 119.9587)` m |
+| **落点误差（对真实靶标）** | **4.25 cm（< 0.10 m）** |
+| 落点误差（对视觉估计） | 3.84 cm |
 | 载荷静止高度（RTL/Hold 期间） | 0.0493 m（保持在地面，不下沉穿地） |
-| 返航 | Dubins LSL 379.2 m，返回起点上空并进入 Hold |
-| LiDAR / 视频 | 前向 903 点最近 39.7 m；下向 1920 点最近 29.8 m；合成流约 31.7 fps |
+| 返航 | Dubins LSL 385.9 m → 终端进近到距 home **1.46 m**（`N=-1.36, E=0.55`）后 Hold |
+| LiDAR / 视频 | 前向约 903 点 / 下向 1920 点；合成流约 31.7 fps |
 | 模拟 MAVLink | 在 UDP 14550 实测 1.5 s 收到 44–47 个 MAVLink 包（心跳/位置/姿态/状态） |
 
 **最终参数下的重复精度**（1 kHz 物理、120 m 最终段、横迹增益 1.4）：
@@ -305,10 +305,16 @@ python3 ground/parabola_mode.py --method switch
 | 2 | 4.61 cm |
 | 3 | 4.48 cm |
 | 4 | 4.51 cm |
-| 5（最新，QGC 关闭围栏/航线显示 + Gazebo GUI） | 4.06 cm |
-| 平均 / 最大 | **4.41 cm / 4.61 cm** |
+| 5（QGC 关闭围栏/航线显示 + Gazebo GUI） | 4.06 cm |
+| 6（最新，锁定鲁棒化 + RTL 终端进近） | 4.25 cm |
+| 平均 / 最大 | **4.38 cm / 4.61 cm** |
 
 对比：早期 250 Hz 版本为 16.95 cm；刚切到 1 kHz 但最终段仍为 100 m 时为 7.31 cm；加长最终段并提高横迹增益后稳定在 4–5 cm。
+
+**改进项复测**：
+- 目标锁定（降速 12 m/s、至少 5 帧/0.4 s、离群剔除）本次采用 24/24 帧、散布 0.28 cm、误差 1.26 cm，未再出现 3 帧锁定；
+- RTL 终端进近后 Hold 位置为 `N=-1.36 m, E=0.55 m`（距 home 1.46 m），相比旧版提前在 18 m 阈值停住（实测约 17.7 m）明显收紧；
+- `run_strike_demo.sh` 增加 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` / `ROS_LOCALHOST_ONLY=1`，本次无界面启动从任务导演就绪到开始起飞约 80 s（旧记录约 242 s）。
 
 **QGC 地理围栏/任务边框与 Gazebo 画面（本次现场验证）**：
 
@@ -317,6 +323,21 @@ python3 ground/parabola_mode.py --method switch
 - 现场把 QGC 窗口放左侧、Gazebo 窗口放右侧，两者同时显示；Gazebo `/gui/screenshot` 验证场景与飞机模型渲染正常，QGC 5602 合成流正常出图。
 
 **MATLAB 监视器验证**：重写 `ground/matlab/parabola_monitor.m`（四面板：实测投放剖面、任务俯瞰/Dubins 航线、目标为中心的厘米级精度靶心图 + 10 cm 指标圆、遥测文本）；任务导演 JSON 新增 `planned_ip_north_m/east_m`、`planned_release_north_m/east_m`、`release_alt_m`。用最新遥测快照在 MATLAB R2026b 做 `-batch` 启停与渲染测试通过，导出截图 `docs/matlab_strike_monitor.png`，详细说明见 `docs/MATLAB_MONITOR.md`。
+
+**鲁棒性蒙特卡洛、文献调研与改进（本次新增）**：
+
+- 调研论文/开源项目并整理到 `docs/LITERATURE.md`（Mathisen 2020 真实固定翼视觉投放 3.4 m 定位 / 5.5 m 落点；Beard & McLain 3D Dubins；Moon 2023/trochoids 风场最优路径；AeroThrow 释放窗口/在线重评估/延迟补偿；PX4/Gazebo sensors 等）；
+- 新增 `ground/strike_robustness.py` 与 `docs/demo/robustness_summary.json`（每场景 2000 次）：
+  - 理想真空同模型（仅约 1 cm 目标估计与 1 ms 触发粒度）：平均 1.13 cm、CEP95 2.19 cm、<10 cm 命中率 100%；
+  - 未建模 Cd=0.35 阻力：平均 54.18 cm；Cd 不确定性 ±20%（控制器含标称阻力）：平均 8.90 cm、CEP95 21.59 cm、<10 cm 命中率 63.9%；
+  - 50 ms 释放链路延迟未补偿：平均 99.31 cm；补偿均值、残留 10 ms 抖动：平均 15.84 cm、CEP95 38.80 cm；
+  - 综合风 5±1.5 m/s + 1 m/s 风估计误差 + Cd ±20% + 50 ms 延迟 + 10 cm 目标误差：平均 100.96 cm、CEP95 145.72 cm、<10 cm 命中率 0.1%；仅补偿平均延迟后平均 28.56 cm、CEP95 58.58 cm、命中率 10.9%。
+  - 结论：当前 4 cm 只代表理想同模型闭环；真实/带扰动场景的主导误差是释放链路延迟与阻力模型偏差，必须标定 Cd、补偿总延迟并降低延迟抖动（或采用末端制导/降落伞）。
+- 代码改进：
+  - `ACQUIRE` 阶段降速 12 m/s、至少 5 帧且持续 ≥0.4 s、坐标中值 + 0.75 m 离群剔除 + 样本散布记录，避免 2–3 帧边缘误锁（复测 24/24 帧、散布 0.28 cm、锁定误差 1.26 cm、落点 4.25 cm）；
+  - `RTL` 修正：距 home <35 m 切终端进近（机头指向 home、速度随距离降到 2–20 m/s），距 home ≤1.5 m 才切 Hold，复测停在距 home **1.46 m** 处并 Hold（旧版约 17.7 m）；
+  - `run_strike_demo.sh` 将 ROS 2 DDS 发现限制在本机（`ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` / `ROS_LOCALHOST_ONLY=1`），本次就绪到起飞约 80 s；若以后需要多机/跨机 ROS 2 通信，需取消该限制或显式配置 `ROS_STATIC_PEERS`；
+  - MATLAB 监视器增加显示 `acquire_samples_used` / `target_estimate_spread_m`。
 
 **注意**：同一板块的 PX4 固定翼飞行实测不稳定（自动起飞弹跳，后续出现失控/飞偏），因此新自主打击演示**不再由 PX4 飞控驱动**；`run_px4.sh` 保留为旧版路径并默认回到 `parabola_baylands`。模拟 MAVLink 上行已验证到达 14550 端口，QGC 视频/地图已在本机 QGroundControl 5.1.5 实际运行；飞行模式显示以 QGC 版本为准。
 

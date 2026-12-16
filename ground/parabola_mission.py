@@ -67,6 +67,14 @@ YAW_GAIN = 2.6
 ALT_GAIN = 1.8
 FINAL_LENGTH = 120.0
 FINAL_TRACK_GAIN = 1.4
+# Target acquisition quality control (avoid a 2-3 frame lock on the footprint edge).
+ACQUIRE_SPEED = 12.0
+TARGET_MIN_SAMPLES = 5
+TARGET_MIN_TIME = 0.40
+TARGET_OUTLIER_RADIUS = 0.75
+# Terminal RTL: follow the Dubins route, then slow down and home in on (0,0).
+RTL_APPROACH_RADIUS = 35.0
+RTL_HOME_RADIUS = 1.5
 
 # Camera model (matches rc_cessna_dual_cam down camera: 1280x720, HFOV 40 deg).
 IMG_W = 1280.0
@@ -306,6 +314,8 @@ class ParabolaMission(RosNode):
         self.target_samples = []
         self.target_est = None
         self.target_err_true = None
+        self.target_spread = None
+        self.target_samples_used = 0
         self.strike_plan = None
         self.path = None
         self.path_idx = 0
@@ -749,7 +759,9 @@ class ParabolaMission(RosNode):
             "target_est_north_m": None if self.target_est is None else self.target_est[0],
             "target_est_east_m": None if self.target_est is None else self.target_est[1],
             "target_est_error_m": self.target_err_true,
+            "target_estimate_spread_m": self.target_spread,
             "acquire_samples": len(self.target_samples),
+            "acquire_samples_used": self.target_samples_used,
             "planned_mode": None if self.strike_plan is None else self.strike_plan["mode"],
             "planned_heading_deg": None if self.strike_plan is None else self.strike_plan["deg"],
             "planned_length_m": None if self.strike_plan is None else self.strike_plan["length"] + FINAL_LENGTH,
@@ -973,7 +985,9 @@ class ParabolaMission(RosNode):
             return
 
         if phase == "ACQUIRE":
-            speed = CRUISE_SPEED
+            # Slow down while collecting observations so the target stays inside
+            # the narrow down-camera footprint longer (~1.0 s instead of ~0.6 s).
+            speed = ACQUIRE_SPEED
             wz = self._heading_rate(yaw, self.acquire_heading)
             vz = self._altitude_vz(pb[2])
             self._publish_vel(speed * math.cos(yaw), speed * math.sin(yaw), vz, wz)
@@ -981,35 +995,43 @@ class ParabolaMission(RosNode):
             self._consume_detections()
             elapsed = now_sim - self.acquire_t0
             since_det = now_sim - self.last_det_sim
-            done = (len(self.target_samples) >= 3 and (elapsed >= 0.9 or since_det > 0.35)) or elapsed > 2.6
-            if done and len(self.target_samples) >= 2:
-                xs = sorted(s[0] for s in self.target_samples)
-                ys = sorted(s[1] for s in self.target_samples)
-                self.target_est = (xs[len(xs) // 2], ys[len(ys) // 2])
-                self.target_err_true = math.hypot(self.target_est[0] - TARGET_N, self.target_est[1] - TARGET_E)
-                self.get_logger().info(
-                    f"TARGET LOCK {self.target_est[0]:.3f},{self.target_est[1]:.3f} "
-                    f"from {len(self.target_samples)} samples, err_true={self.target_err_true:.3f}m"
-                )
-                self.strike_plan = self._plan_strike((pb[0], pb[1]), yaw, self.target_est)
-                if self.strike_plan is not None:
-                    p = self.strike_plan
-                    self.get_logger().info(
-                        f"STRIKE PLAN: heading={p['deg']}deg mode={p['mode']} "
-                        f"dubins={p['length']:.1f}m final={FINAL_LENGTH:.0f}m "
-                        f"IP=({p['ip'][0]:.1f},{p['ip'][1]:.1f}) R=({p['rpt'][0]:.1f},{p['rpt'][1]:.1f})"
+            enough = (len(self.target_samples) >= TARGET_MIN_SAMPLES and elapsed >= TARGET_MIN_TIME)
+            done = (enough and (since_det > 0.35 or elapsed >= 0.95)) or elapsed > 3.0
+            if done:
+                est, spread, used, total = self._robust_target_estimate()
+                if est is not None and total >= 2:
+                    self.target_est = est
+                    self.target_spread = spread
+                    self.target_samples_used = used
+                    self.target_err_true = math.hypot(
+                        self.target_est[0] - TARGET_N, self.target_est[1] - TARGET_E
                     )
-                    self.path = p
-                    self.path_idx = 0
-                    self.final_psi = p["psi"]
-                    self.phase = "STRIKE_ROUTE"
+                    quality = "LOCK" if total >= TARGET_MIN_SAMPLES else "LOW-CONFIDENCE LOCK"
+                    self.get_logger().info(
+                        f"TARGET {quality} {self.target_est[0]:.3f},{self.target_est[1]:.3f} "
+                        f"from {used}/{total} samples, spread={spread:.3f}m, "
+                        f"err_true={self.target_err_true:.3f}m"
+                    )
+                    self.strike_plan = self._plan_strike((pb[0], pb[1]), yaw, self.target_est)
+                    if self.strike_plan is not None:
+                        p = self.strike_plan
+                        self.get_logger().info(
+                            f"STRIKE PLAN: heading={p['deg']}deg mode={p['mode']} "
+                            f"dubins={p['length']:.1f}m final={FINAL_LENGTH:.0f}m "
+                            f"IP=({p['ip'][0]:.1f},{p['ip'][1]:.1f}) R=({p['rpt'][0]:.1f},{p['rpt'][1]:.1f})"
+                        )
+                        self.path = p
+                        self.path_idx = 0
+                        self.final_psi = p["psi"]
+                        self.phase = "STRIKE_ROUTE"
+                    else:
+                        self.get_logger().warn("no valid strike path; returning to RTL")
+                        self.phase = "RTL"
+                        self._start_rtl(pb, yaw)
                 else:
-                    self.get_logger().warn("no valid strike path; returning to RTL")
-                    self.phase = "RTL"
-                    self._start_rtl(pb, yaw)
-            elif done:
-                # Lost target without enough samples: keep flying rough route.
-                self.phase = "ROUGH_ROUTE"
+                    # Lost target without a usable estimate: keep flying rough route.
+                    self.get_logger().warn("ACQUIRE failed: insufficient valid samples")
+                    self.phase = "ROUGH_ROUTE"
             self._write_json(pb, qb, yaw, speed, vz)
             return
 
@@ -1123,20 +1145,34 @@ class ParabolaMission(RosNode):
             return
 
         if phase == "RTL":
-            speed = CRUISE_SPEED
-            if self.rtl_path is None:
-                desired = math.atan2(-pb[1], -pb[0])
-            else:
-                desired, self.rtl_idx, at_end = self._follow_path(pb, yaw, self.rtl_path, self.rtl_idx)
             dist_home = math.hypot(pb[0], pb[1])
             vz = self._altitude_vz(pb[2])
+            if dist_home <= RTL_HOME_RADIUS:
+                # Terminal hold near home: stop and maintain altitude.
+                self._publish_vel(0.0, 0.0, vz, 0.0)
+                self._hold_landed_payload()
+                self.phase = "COMPLETE"
+                self.get_logger().info(
+                    f"RTL complete: holding {dist_home*100:.0f}cm from home at "
+                    f"N={pb[0]:.2f} E={pb[1]:.2f} alt={pb[2]:.1f}"
+                )
+                self._write_json(pb, qb, yaw, 0.0, vz)
+                return
+            if dist_home < RTL_APPROACH_RADIUS:
+                # Terminal approach: steer directly at home and reduce speed with
+                # distance (cap 20 m/s) so the aircraft can actually stop near home.
+                desired = math.atan2(-pb[1], -pb[0])
+                speed = clamp(1.2 * dist_home, 2.0, CRUISE_SPEED)
+            else:
+                speed = CRUISE_SPEED
+                if self.rtl_path is None:
+                    desired = math.atan2(-pb[1], -pb[0])
+                else:
+                    desired, self.rtl_idx, at_end = self._follow_path(pb, yaw, self.rtl_path, self.rtl_idx)
             wz = self._heading_rate(yaw, desired)
             self._publish_vel(speed * math.cos(yaw), speed * math.sin(yaw), vz, wz)
             # Hold the landed payload in place.
             self._hold_landed_payload()
-            if dist_home < 18.0:
-                self.phase = "COMPLETE"
-                self.get_logger().info("RTL complete: holding at start point")
             self._write_json(pb, qb, yaw, speed, vz)
             return
 
@@ -1157,6 +1193,33 @@ class ParabolaMission(RosNode):
             est = self._estimate_from_detection(det)
             if est is not None:
                 self.target_samples.append(est)
+
+    def _robust_target_estimate(self):
+        """Median target position with outlier rejection and sample spread.
+
+        Returns (estimate_or_None, spread_m, samples_used, samples_total).
+        """
+        samples = self.target_samples
+        total = len(samples)
+        if total == 0:
+            return None, 0.0, 0, 0
+        xs = sorted(s[0] for s in samples)
+        ys = sorted(s[1] for s in samples)
+        med = (xs[total // 2], ys[total // 2])
+        inliers = [
+            (x, y) for x, y in samples
+            if math.hypot(x - med[0], y - med[1]) <= TARGET_OUTLIER_RADIUS
+        ]
+        if not inliers:
+            inliers = list(samples)
+        xi = sorted(s[0] for s in inliers)
+        yi = sorted(s[1] for s in inliers)
+        n = len(inliers)
+        est = (xi[n // 2], yi[n // 2])
+        spread = math.sqrt(
+            sum((x - est[0]) ** 2 + (y - est[1]) ** 2 for x, y in inliers) / n
+        )
+        return est, spread, n, total
 
     def _start_rtl(self, pb, yaw):
         self.rtl_path = self._plan_rtl((pb[0], pb[1]), yaw)

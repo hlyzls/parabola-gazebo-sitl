@@ -7,7 +7,7 @@
 - 下视相机做 ArUco 目标识别（绿色框/ID/中心点），用图像时间戳 + 飞机位姿把像素投影成地面坐标；
 - 先按粗略搜索航线飞行，发现目标后自动规划 **Dubins 最优打击航线**；
 - 机腹挂载**独立物理载荷模型** `parabola_payload`，在计算好的投放点释放，继承飞机速度、受重力下落；
-- 记录**实际仿真落点**并计算脱靶量（最终参数下连续 5 次完整任务实测 **4.06–4.61 cm**，平均 **4.41 cm**，满足 `< 0.10 m` 要求）；
+- 记录**实际仿真落点**并计算脱靶量（最终参数下连续 6 次完整任务实测 **4.06–4.61 cm**，平均 **4.38 cm**，满足 `< 0.10 m` 要求）；
 - 落地后自动切换到 **RTL** 沿 Dubins 航线返航，回到起点上空进入 Hold；
 - 任务导演通过模拟 PX4 MAVLink 向 QGroundControl 推送心跳/位置/姿态/模式（起飞→任务→RTL→Hold）；
 - 下视识别画面 + FPV 画中画 + 两块 LiDAR 扫描面板合成为一路 H.264/RTP（UDP **5602**）显示在 QGC。
@@ -54,7 +54,8 @@ gazebo_sitl_ros2/
 │  ├─ strike_lidar_composite.jpg  巡航段 LiDAR + FPV + 下视画面
 │  ├─ matlab_strike_monitor.png   新版 MATLAB 自主打击监视器（本次验证）
 │  ├─ MATLAB_MONITOR.md           MATLAB 监视器修改与精度核对详细说明
-│  ├─ demo/                       验证数据与历史 Baylands 演示截图包
+│  ├─ LITERATURE.md               论文/开源调研、鲁棒性结果与改进路线
+│  ├─ demo/                       验证数据、鲁棒性统计与历史 Baylands 截图包
 │  └─ hardware/                   实机采购/接线/刷机（CUAV V6X + RK3588）
 ├─ hardware/
 │  ├─ params/parabola_v6x.params  实机 PX4 参数模板
@@ -73,6 +74,7 @@ gazebo_sitl_ros2/
 │  └─ allow_qgc_firewall.ps1      Windows 防火墙放行 UDP 5600-5602/14550
 ├─ ground/
 │  ├─ parabola_mission.py         自主打击任务导演（视觉锁定/航线规划/投放/落点/RTL/MAVLink）
+│  ├─ strike_robustness.py        蒙特卡洛鲁棒性工具（风/阻力/延迟/目标误差/CEP）
 │  ├─ matlab/parabola_monitor.m   MATLAB 实时监视器（弹道/航线/精度/遥测面板）
 │  ├─ telemetry.json              任务实时遥测（运行后生成，已 gitignore）
 │  ├─ demo_director.py            旧版脚本化姿态/MAVLink 演示
@@ -150,7 +152,7 @@ bash scripts/run_sitl.sh
 
 启动说明：
 
-- 1 kHz 物理步长 + 软件渲染下，第一批相机帧/状态话题可能需要约 30–120 s 才就绪（WSLg GUI 同时渲染时更慢）；任务导演会自动等待 `/parabola/target/status` 就绪后再起飞，期间 QGC 视频可能短暂黑屏/等待，属正常启动过程。
+- 1 kHz 物理步长 + 软件渲染下，第一批相机帧/状态话题可能需要约 30–90 s 才就绪（WSLg GUI 同时渲染时更慢；脚本已把 DDS 发现限制在 `ROS_LOCALHOST_ONLY`/LOCALHOST 以缩短并稳定启动）；任务导演会自动等待 `/parabola/target/status` 就绪后再起飞，期间 QGC 视频可能短暂黑屏/等待，属正常启动过程。
 - Gazebo GUI 由 WSLg 显示；无显示环境自动退回 headless server。日志：`/tmp/parabola_gz.log`、`/tmp/parabola_ros2.log`。
 - 按 `Ctrl+C` 停止全部进程。
 - WSL 使用 NAT 时，用 `QGC_HOST=<Windows 主机 IP> bash scripts/run_strike_demo.sh`（视频和 MAVLink 都会发往该地址；推荐 `.wslconfig` 使用 `networkingMode=mirrored`）。
@@ -205,22 +207,26 @@ QGC 设置 Video 为 `UDP h.264 Video Stream / 0.0.0.0:5602`；MAVLink 自动连
 - **载荷模型**：`parabola_payload` 是独立模型；挂载阶段由速度控制跟踪机腹挂点；释放后按 `v_release` + 重力抛物线运动；地面接触用实际仿真位姿插值检测，脱靶量分别对估计目标和真实目标 `(60,120)` 计算；
 - **模拟 MAVLink**：`udpout:<QGC_HOST>:14550` 发送 sysid=1 固定翼/PX4 心跳、`GLOBAL_POSITION_INT`、`ATTITUDE`、`VFR_HUD`、`SYS_STATUS`；对 QGC 的 `MISSION_REQUEST_LIST` 按请求的 `mission_type` 返回空列表（**mission=0、fence=0、rally=0**），从而关闭 QGC 里的地理围栏/任务边界显示；PX4 自定义模式编码：Takeoff `(4<<16)|2`、Mission `(4<<16)|4`、RTL `(4<<16)|5`、Hold `(4<<16)|3`。
 
-最近一次完整验证结果（`docs/demo/strike_telemetry.json`，详见 [VALIDATION.md](VALIDATION.md)）：
+最近一次完整验证结果（改进后复测；`docs/demo/strike_telemetry.json`，详见 [VALIDATION.md](VALIDATION.md)）：
 
 | 项目 | 数值 |
 |---|---|
 | 目标真实位置 | `(60.000, 120.000)` m |
-| 视觉估计位置（26 帧中值） | `(59.9915, 119.9933)` m（误差 **1.09 cm**） |
-| 规划结果 | 航向 **30°**，RSL，Dubins 319.9 m + 最终段 120 m = 439.9 m |
-| 释放点 / 高度 / 速度 | `(17.639, 95.487)`，29.35 m；`v=(17.33, 10.01)` m/s |
-| 自由落体时间 | 2.444 s（实测地面接触 2.444 s） |
-| 实际落点 | `(60.0139, 119.9619)` m |
-| **落点误差（对真实靶标）** | **4.06 cm（< 0.10 m）**；对视觉估计 3.86 cm |
-| 返航 | Dubins LSL 379.2 m → 起点上空 Hold |
+| 视觉估计位置（24/24 帧中值，散布 0.28 cm） | `(59.9906, 119.9917)` m（误差 **1.26 cm**） |
+| 规划结果 | 航向 **25°**，RSL，Dubins 322.8 m + 最终段 120 m = 442.8 m |
+| 释放点 / 高度 / 速度 | `(15.663, 99.270)`，29.35 m；`v=(18.14, 8.46)` m/s |
+| 自由落体时间 | 2.444 s（实测地面接触 2.445 s） |
+| 实际落点 | `(60.0102, 119.9587)` m |
+| **落点误差（对真实靶标）** | **4.25 cm（< 0.10 m）**；对视觉估计 3.84 cm |
+| 返航 | Dubins LSL 385.9 m → 终端进近到距 home **1.46 m**（`N=-1.36, E=0.55`）后 Hold |
 | 载荷静止高度 | 0.0493 m（保持在地面） |
-| LiDAR / 视频 | 前向 903 点最近 39.7 m；下向 1920 点最近 29.8 m；合成流约 31.7 fps |
+| LiDAR / 视频 | 前向约 903 点 / 下向 1920 点；合成流约 31.7 fps |
 
-**重复精度核对**（最终参数：1 kHz 物理、120 m 最终段、横迹增益 1.4）：连续 5 次完整任务落点误差为 **4.39、4.61、4.48、4.51、4.06 cm**，平均 **4.41 cm**、最大 **4.61 cm**，全部优于 10 cm 指标；此前刚切到 1 kHz 但未加长最终段/提高增益时的首次验证为 7.31 cm，早期 250 Hz 版本为 16.95 cm，对比也说明了改动的效果。
+**重复精度核对**（最终参数：1 kHz 物理、120 m 最终段、横迹增益 1.4）：连续 6 次完整任务（含锁定鲁棒化与 RTL 改进后复测）落点误差为 **4.25、4.39、4.61、4.48、4.51、4.06 cm**，平均 **4.38 cm**、最大 **4.61 cm**，全部优于 10 cm 指标；此前刚切到 1 kHz 但未加长最终段/提高增益时的首次验证为 7.31 cm，早期 250 Hz 版本为 16.95 cm，对比也说明了改动的效果。
+
+**目标锁定与返航改进复测**：`ACQUIRE` 降速 12 m/s + 至少 5 帧/0.4 s + 中值/离群剔除后，本次 24/24 帧全部采用、样本散布 0.28 cm、锁定误差 1.26 cm；RTL 终端进近把 Hold 位置从旧版约 17.7 m 外收紧到距 home 1.46 m。
+
+**鲁棒性与文献调研**：这些厘米级结果属于理想同模型闭环（无风、无阻力、无执行延迟、理想位姿）。新增 `ground/strike_robustness.py` 做 2000 次/场景蒙特卡洛，量化风、阻力、Cd 不确定性、目标估计误差、50 ms 释放延迟等影响（例如未建模 Cd=0.35 阻力约 54 cm；50 ms 未补偿延迟约 1 m；综合真实扰动约 1 m，补偿平均延迟后 CEP95 约 59 cm）。相关论文（Mathisen 2020、Beard & McLain、Moon 2023/trochoids、AeroThrow、PX4/Gazebo Sensors 等）和改进路线见 [docs/LITERATURE.md](docs/LITERATURE.md)，统计数据见 `docs/demo/robustness_summary.json`。
 
 ## 画面布局与 LiDAR
 
@@ -265,7 +271,7 @@ LiDAR 点云同时发布在 ROS 2 话题：
 
 ![MATLAB 自主打击监视器](docs/matlab_strike_monitor.png)
 
-*MATLAB 实时监视器：左上实测投放→落点抛物线；右上 Dubins 航线/释放/落点；左下以真实靶标为原点的厘米级精度靶心图（本次落点 4.06 cm，位于 10 cm 指标圆内）；右下任务遥测。*
+*MATLAB 实时监视器：左上实测投放→落点抛物线；右上 Dubins 航线/释放/落点；左下以真实靶标为原点的厘米级精度靶心图（本次落点 4.25 cm，位于 10 cm 指标圆内）；右下任务遥测。*
 
 ## 旧版 PX4 固定翼路径（保留）
 

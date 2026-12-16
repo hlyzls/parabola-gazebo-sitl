@@ -67,6 +67,11 @@ source /opt/ros/jazzy/setup.bash
 source "$ROOT/ros2_ws/install/setup.bash"
 set -u
 
+# All ROS 2 processes run on this machine; keep DDS discovery on loopback so
+# mission startup does not wait for Ethernet/WSL multicast discovery.
+export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+export ROS_LOCALHOST_ONLY=1
+
 export GZ_SIM_RESOURCE_PATH="$PX4_DIR/Tools/simulation/gz/models:$PX4_DIR/Tools/simulation/gz/worlds"
 export GZ_SIM_SERVER_CONFIG_PATH="$ROOT/px4_assets/gz_server.config"
 if [[ -d "$PX4_DIR/build/px4_sitl_default/src/modules/simulation/gz_plugins" ]]; then

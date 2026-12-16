@@ -224,6 +224,8 @@ function parabola_timer_tick(h)
     hasEst = isfinite(estN) && isfinite(estE);
     estErr = numf(ms, 'target_est_error_m', NaN);
     nSamples = numf(ms, 'acquire_samples', 0);
+    nUsed = numf(ms, 'acquire_samples_used', nSamples);
+    spread = numf(ms, 'target_estimate_spread_m', NaN);
 
     relN = numf(ms, 'release_north_m', NaN);
     relE = numf(ms, 'release_east_m', NaN);
@@ -434,8 +436,13 @@ function parabola_timer_tick(h)
 
     % ---------------------------------------------------------- info text
     if hasEst
-        estLine = sprintf('TARGET EST : (N %.3f, E %.3f) m  err %.2f cm  (%d frames)', ...
-            estN, estE, estErr * 100, round(nSamples));
+        if isfinite(spread)
+            estLine = sprintf('TARGET EST : (N %.3f, E %.3f) m  err %.2f cm  (%d/%d frames, spread %.2f cm)', ...
+                estN, estE, estErr * 100, round(nUsed), round(nSamples), spread * 100);
+        else
+            estLine = sprintf('TARGET EST : (N %.3f, E %.3f) m  err %.2f cm  (%d frames)', ...
+                estN, estE, estErr * 100, round(nSamples));
+        end
         estErrTxt = sprintf('%.2f cm', estErr * 100);
     else
         estLine = 'TARGET EST : not locked yet';
